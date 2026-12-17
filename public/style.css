@@ -1,0 +1,6 @@
+:root { color-scheme: light; font-family: system-ui, sans-serif; color: #243437; background: #faf9f5; }
+main { max-width: 40rem; margin: 10vh auto; padding: 1.5rem; }
+h1 { font-size: 2.4rem; line-height: 1.15; }
+p { line-height: 1.6; }
+nav { display: flex; flex-wrap: wrap; gap: 1.5rem; }
+a { color: #225e58; text-underline-offset: 0.2em; }
