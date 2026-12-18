@@ -5,10 +5,330 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Donor · RaahatSetu</title>
   <link rel="stylesheet" href="/style.css">
+  <style>
+    main { max-width: 46rem; margin: 2rem auto 4rem; padding: 1.25rem; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1.25rem; }
+    .topbar a { font-weight: 600; text-decoration: none; }
+    .topbar a:hover { text-decoration: underline; }
+    h1 { font-size: clamp(1.8rem, 4vw, 2.35rem); margin: 0 0 0.5rem; }
+    .lead { color: #45565a; margin: 0 0 1.5rem; }
+    .card {
+      background: #ffffff;
+      border: 1px solid #d9ded9;
+      border-radius: 12px;
+      padding: 1rem 1.2rem;
+      margin-bottom: 1.1rem;
+    }
+    .card h2 { font-size: 1.05rem; margin: 0 0 0.4rem; }
+    .card-accent { border-color: #225e58; background: #f1f7f5; }
+    .card-muted { background: #f6f5f0; }
+    .card-error { border-color: #a43b2f; background: #fdf3f2; color: #6e2018; }
+    .meta { color: #4e5f62; font-size: 0.92rem; margin: 0.25rem 0 0; }
+    .summary-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
+    .pill {
+      display: inline-block;
+      border-radius: 999px;
+      padding: 0.18rem 0.65rem;
+      font-size: 0.85rem;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .pill-good { background: #225e58; color: #ffffff; }
+    .pill-zero { background: #eceee9; color: #4e5f62; }
+    .pill-count { background: #e3ece9; color: #1b4d48; }
+    .list { margin: 0.65rem 0 0; padding-left: 1.2rem; }
+    .list li { margin: 0.35rem 0; line-height: 1.45; }
+    button {
+      font: inherit;
+      font-size: 0.92rem;
+      font-weight: 600;
+      color: #225e58;
+      background: #ffffff;
+      border: 1px solid #225e58;
+      border-radius: 8px;
+      padding: 0.4rem 0.85rem;
+      cursor: pointer;
+    }
+    button:hover { background: #f1f7f5; }
+    button:disabled { opacity: 0.6; cursor: wait; }
+    .check-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.65rem; margin-top: 0.5rem; }
+    select {
+      font: inherit;
+      color: #243437;
+      background: #faf9f5;
+      border: 1px solid #bcc5be;
+      border-radius: 8px;
+      padding: 0.45rem 0.65rem;
+      min-width: 14rem;
+      max-width: 100%;
+    }
+    .check-result { margin: 0.7rem 0 0; font-weight: 600; }
+    .table-wrap { overflow-x: auto; margin-top: 0.5rem; }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    th, td { padding: 0.6rem 0.5rem; border-bottom: 1px solid #e4e7e2; vertical-align: middle; }
+    th { font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.03em; color: #4e5f62; }
+    tr.helpful td { background: #f1f7f5; font-weight: 600; }
+    tr:last-child td { border-bottom: none; }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+    }
+    [hidden] { display: none !important; }
+  </style>
 </head>
-<body><main>
-  <a href="/">RaahatSetu starter</a>
-  <h1>Donor</h1>
-  <p>The donation comparison will appear here when the matching module is connected.</p>
-</main></body>
+<body>
+  <main>
+    <div class="topbar">
+      <a href="/">&larr; RaahatSetu</a>
+      <button id="refresh-btn" type="button">Refresh</button>
+    </div>
+
+    <h1>What should I bring today?</h1>
+    <p class="lead">Compare which single winter item would let the NGO complete a waiting household kit at the current stock level.</p>
+
+    <section id="dropoff-card" class="card card-muted" aria-label="Drop-off location" hidden>
+      <h2>Drop-off point</h2>
+      <p id="dropoff-label" style="margin: 0; font-weight: 600;"></p>
+      <p id="dropoff-address" class="meta"></p>
+      <p class="meta">Public summary only. Viewing recommendations does not reserve stock.</p>
+    </section>
+
+    <section id="status-card" class="card" aria-live="polite">
+      <p id="status-text" style="margin: 0;">Checking current needs…</p>
+    </section>
+
+    <section id="summary-card" class="card" aria-live="polite" hidden>
+      <div class="summary-header">
+        <h2 id="summary-title">Current recommendation</h2>
+        <span id="waiting-badge" class="pill pill-count"></span>
+      </div>
+      <p id="summary-body" style="margin: 0.5rem 0 0;"></p>
+      <ul id="summary-list" class="list" hidden></ul>
+    </section>
+
+    <section id="check-card" class="card" aria-label="Check one item" hidden>
+      <h2>Check one item</h2>
+      <div class="check-row">
+        <label for="item-select">If I bring 1:</label>
+        <select id="item-select"></select>
+      </div>
+      <p id="check-result" class="check-result" aria-live="polite"></p>
+    </section>
+
+    <section id="table-card" class="card" aria-label="All winter items" hidden>
+      <h2>All catalog items</h2>
+      <p class="meta" style="margin-bottom: 0.5rem;">Each row simulates adding one unit to the current stock without reserving anything.</p>
+      <div class="table-wrap">
+        <table>
+          <caption class="sr-only">Comparison of how many additional waiting kits one unit of each item completes</caption>
+          <thead>
+            <tr>
+              <th scope="col">Item</th>
+              <th scope="col">Size</th>
+              <th scope="col">Unit</th>
+              <th scope="col">Effect of 1 unit</th>
+            </tr>
+          </thead>
+          <tbody id="variants-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const refreshBtn = document.getElementById("refresh-btn");
+    const dropOffCard = document.getElementById("dropoff-card");
+    const dropOffLabel = document.getElementById("dropoff-label");
+    const dropOffAddress = document.getElementById("dropoff-address");
+    const statusCard = document.getElementById("status-card");
+    const statusText = document.getElementById("status-text");
+    const summaryCard = document.getElementById("summary-card");
+    const summaryTitle = document.getElementById("summary-title");
+    const waitingBadge = document.getElementById("waiting-badge");
+    const summaryBody = document.getElementById("summary-body");
+    const summaryList = document.getElementById("summary-list");
+    const checkCard = document.getElementById("check-card");
+    const itemSelect = document.getElementById("item-select");
+    const checkResult = document.getElementById("check-result");
+    const tableCard = document.getElementById("table-card");
+    const variantsBody = document.getElementById("variants-body");
+
+    let currentVariants = [];
+
+    function plural(count, singular, pluralWord = singular + "s") {
+      return count === 1 ? singular : pluralWord;
+    }
+
+    function formatVariant(variant) {
+      return `${variant.name} (${variant.size}, ${variant.unit})`;
+    }
+
+    function kitLabel(count) {
+      return `${count} additional ${plural(count, "kit")}`;
+    }
+
+    function renderSelectedCheck() {
+      const selected = currentVariants.find((variant) => variant.id === itemSelect.value);
+      if (!selected) {
+        checkResult.textContent = "";
+        return;
+      }
+      const effect = selected.additionalKits;
+      checkResult.textContent = `Bringing 1 ${formatVariant(selected)} completes ${kitLabel(effect)}.`;
+    }
+
+    function renderNeeds(data) {
+      statusCard.hidden = true;
+      statusCard.className = "card";
+
+      const dropOff = data.dropOff ?? {};
+      dropOffLabel.textContent = dropOff.label || "NGO drop-off point";
+      dropOffAddress.textContent = dropOff.address || "";
+      dropOffCard.hidden = false;
+
+      const waitingCount = Number(data.waitingCount ?? 0);
+      const variants = Array.isArray(data.variants) ? data.variants : [];
+      const nearestGap = Array.isArray(data.nearestGap) ? data.nearestGap : [];
+      const byId = new Map(variants.map((variant) => [variant.id, variant]));
+      currentVariants = variants;
+
+      const helpful = variants.filter((variant) => variant.additionalKits > 0);
+      summaryList.replaceChildren();
+      summaryList.hidden = true;
+      summaryCard.hidden = false;
+
+      waitingBadge.textContent = `${waitingCount} waiting ${plural(waitingCount, "kit")}`;
+
+      if (waitingCount === 0) {
+        summaryCard.className = "card card-muted";
+        summaryTitle.textContent = "No outstanding needs.";
+        summaryBody.textContent = "Every current household request is reserved, ready, or completed.";
+      } else if (helpful.length > 0) {
+        summaryCard.className = "card card-accent";
+        summaryTitle.textContent = helpful.length === 1
+          ? "One single item can complete a kit"
+          : "These single items can each complete a kit";
+        if (helpful.length === 1) {
+          const item = helpful[0];
+          summaryBody.textContent = `1 ${formatVariant(item)} would complete ${item.additionalKits} waiting ${plural(item.additionalKits, "kit")}.`;
+        } else {
+          summaryBody.textContent = "Bringing one unit of any item below unlocks a complete kit right now:";
+          for (const item of helpful) {
+            const li = document.createElement("li");
+            li.textContent = `1 ${formatVariant(item)} completes ${item.additionalKits} waiting ${plural(item.additionalKits, "kit")}.`;
+            summaryList.append(li);
+          }
+          summaryList.hidden = false;
+        }
+      } else if (nearestGap.length > 0) {
+        summaryCard.className = "card";
+        summaryTitle.textContent = "No single item completes a kit right now";
+        summaryBody.textContent = "The closest waiting kit needs all of these items together:";
+        for (const gap of nearestGap) {
+          const variant = byId.get(gap.variantId);
+          const li = document.createElement("li");
+          li.textContent = variant
+            ? `${gap.qty} × ${formatVariant(variant)}`
+            : `${gap.qty} × ${gap.variantId}`;
+          summaryList.append(li);
+        }
+        summaryList.hidden = false;
+      } else {
+        summaryCard.className = "card";
+        summaryTitle.textContent = "Waiting requests remain";
+        summaryBody.textContent = "No single additional item would complete a kit at the moment.";
+      }
+
+      if (variants.length > 0) {
+        const previousId = itemSelect.value;
+        itemSelect.replaceChildren();
+        for (const variant of variants) {
+          const option = document.createElement("option");
+          option.value = variant.id;
+          option.textContent = formatVariant(variant);
+          itemSelect.append(option);
+        }
+        if (byId.has(previousId)) {
+          itemSelect.value = previousId;
+        } else if (helpful.length > 0) {
+          itemSelect.value = helpful[0].id;
+        }
+        renderSelectedCheck();
+        checkCard.hidden = false;
+
+        const sorted = [...variants].sort((a, b) => b.additionalKits - a.additionalKits);
+        variantsBody.replaceChildren();
+        for (const variant of sorted) {
+          const row = document.createElement("tr");
+          if (variant.additionalKits > 0) row.className = "helpful";
+
+          const nameCell = document.createElement("td");
+          nameCell.textContent = variant.name;
+
+          const sizeCell = document.createElement("td");
+          sizeCell.textContent = variant.size;
+
+          const unitCell = document.createElement("td");
+          unitCell.textContent = variant.unit;
+
+          const effectCell = document.createElement("td");
+          const badge = document.createElement("span");
+          badge.className = variant.additionalKits > 0 ? "pill pill-good" : "pill pill-zero";
+          badge.textContent = variant.additionalKits > 0
+            ? `Completes ${variant.additionalKits} ${plural(variant.additionalKits, "kit")}`
+            : "0 kits";
+          effectCell.append(badge);
+
+          row.append(nameCell, sizeCell, unitCell, effectCell);
+          variantsBody.append(row);
+        }
+        tableCard.hidden = false;
+      } else {
+        checkCard.hidden = true;
+        tableCard.hidden = true;
+      }
+    }
+
+    function renderError(message) {
+      dropOffCard.hidden = true;
+      summaryCard.hidden = true;
+      checkCard.hidden = true;
+      tableCard.hidden = true;
+      statusCard.className = "card card-error";
+      statusText.textContent = message;
+      statusCard.hidden = false;
+    }
+
+    async function loadNeeds() {
+      refreshBtn.disabled = true;
+      if (summaryCard.hidden) {
+        statusCard.className = "card";
+        statusText.textContent = "Checking current needs…";
+        statusCard.hidden = false;
+      }
+      try {
+        const response = await fetch("/needs", { cache: "no-store" });
+        const body = await response.json().catch(() => null);
+        if (!response.ok) {
+          const msg = body?.error?.message || `Unable to load current needs (HTTP ${response.status}).`;
+          renderError(msg);
+          return;
+        }
+        renderNeeds(body);
+      } catch (_err) {
+        renderError("Could not reach the server. Check your connection and click Refresh.");
+      } finally {
+        refreshBtn.disabled = false;
+      }
+    }
+
+    itemSelect.addEventListener("change", renderSelectedCheck);
+    refreshBtn.addEventListener("click", loadNeeds);
+    loadNeeds();
+  </script>
+</body>
 </html>
