@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createDemoDrive } from "../demo/fixture.js";
+import { applyDeskAction } from "../src/desk.js";
+
+const deskActor = { id: "desk-demo", role: "desk", driveId: "winter-demo" };
 
 function waitingTicket() {
   const draft = createDemoDrive();
@@ -62,4 +65,69 @@ test("each fixture call creates an independent draft", () => {
 
     assert.deepEqual(makeFixture(), expected);
   }
+});
+
+test("confirmIntake adds one child-M sweater to received and available before allocation", () => {
+  const draft = createDemoDrive();
+  const expected = structuredClone(draft);
+  const variantId = "sweater-child-m";
+  expected.stock[variantId].received += 1;
+  expected.stock[variantId].available += 1;
+
+  const result = applyDeskAction(draft, deskActor, "confirmIntake", { variantId, qty: 1 });
+
+  assert.deepEqual(result, { variantId });
+  assert.deepEqual(draft, expected);
+});
+
+test("confirmIntake adds multiple units to stock with an existing reservation", () => {
+  const { draft } = reservedTicket();
+  const expected = structuredClone(draft);
+  const variantId = "sweater-child-m";
+  expected.stock[variantId].received += 3;
+  expected.stock[variantId].available += 3;
+
+  applyDeskAction(draft, deskActor, "confirmIntake", { variantId, qty: 3 });
+
+  assert.deepEqual(draft, expected);
+});
+
+test("confirmIntake rejects unknown variants without changing the draft", () => {
+  for (const variantId of ["missing-variant", "toString", undefined]) {
+    const draft = createDemoDrive();
+    const before = structuredClone(draft);
+
+    assert.throws(
+      () => applyDeskAction(draft, deskActor, "confirmIntake", { variantId, qty: 1 }),
+      { status: 400, code: "INVALID_INPUT" },
+    );
+    assert.deepEqual(draft, before);
+  }
+});
+
+test("confirmIntake rejects invalid quantities without changing the draft", () => {
+  for (const qty of [0, -1, 1.5, "1", null, undefined, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+    const draft = createDemoDrive();
+    const before = structuredClone(draft);
+
+    assert.throws(
+      () => applyDeskAction(draft, deskActor, "confirmIntake", { variantId: "sweater-child-m", qty }),
+      { status: 400, code: "INVALID_INPUT" },
+    );
+    assert.deepEqual(draft, before);
+  }
+});
+
+test("confirmIntake rejects stock count overflow without changing the draft", () => {
+  const draft = createDemoDrive();
+  const variantId = "sweater-child-m";
+  draft.stock[variantId].received = Number.MAX_SAFE_INTEGER;
+  draft.stock[variantId].available = Number.MAX_SAFE_INTEGER;
+  const before = structuredClone(draft);
+
+  assert.throws(
+    () => applyDeskAction(draft, deskActor, "confirmIntake", { variantId, qty: 1 }),
+    { status: 400, code: "INVALID_INPUT" },
+  );
+  assert.deepEqual(draft, before);
 });
