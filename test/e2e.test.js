@@ -1,0 +1,351 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createApp } from "../src/app.js";
+import { applyDeskAction } from "../src/desk.js";
+import { createPlatform } from "../src/platform.js";
+import { seedDrive } from "../src/seed.js";
+
+function keyOf(key) {
+  return `${key.pk}\u0000${key.sk}`;
+}
+
+function createInMemoryDocClient() {
+  const store = new Map();
+
+  function transactionCanceled(reasons) {
+    const err = new Error("Transaction cancelled");
+    err.name = "TransactionCanceledException";
+    err.CancellationReasons = reasons;
+    return err;
+  }
+
+  return {
+    async send(command) {
+      const name = command.constructor.name;
+      const input = command.input;
+
+      if (name === "GetCommand") {
+        const item = store.get(keyOf(input.Key));
+        return { Item: item ? structuredClone(item) : undefined };
+      }
+
+      if (name === "BatchGetCommand") {
+        const Responses = {};
+        for (const [tableName, req] of Object.entries(input.RequestItems || {})) {
+          Responses[tableName] = [];
+          for (const key of req.Keys || []) {
+            const item = store.get(keyOf(key));
+            if (item) Responses[tableName].push(structuredClone(item));
+          }
+        }
+        return { Responses };
+      }
+
+      if (name === "PutCommand") {
+        store.set(keyOf({ pk: input.Item.pk, sk: input.Item.sk }), structuredClone(input.Item));
+        return {};
+      }
+
+      if (name === "QueryCommand") {
+        const pk = input.ExpressionAttributeValues?.[":pk"];
+        const prefix = input.ExpressionAttributeValues?.[":prefix"] || "";
+        const items = [];
+        for (const item of store.values()) {
+          if (item.pk === pk && item.sk.startsWith(prefix)) items.push(structuredClone(item));
+        }
+        return { Items: items };
+      }
+
+      if (name === "ScanCommand") {
+        const entityType = input.ExpressionAttributeValues?.[":entityType"];
+        const driveId = input.ExpressionAttributeValues?.[":driveId"];
+        const items = [];
+        for (const item of store.values()) {
+          if (item.entityType === entityType && item.driveId === driveId) items.push(structuredClone(item));
+        }
+        return { Items: items };
+      }
+
+      if (name === "BatchWriteCommand") {
+        for (const reqs of Object.values(input.RequestItems || {})) {
+          for (const req of reqs) {
+            if (req.DeleteRequest?.Key) store.delete(keyOf(req.DeleteRequest.Key));
+          }
+        }
+        return { UnprocessedItems: {} };
+      }
+
+      if (name === "TransactWriteCommand") {
+        const reasons = [];
+        let failed = false;
+        for (const entry of input.TransactItems || []) {
+          const put = entry.Put;
+          const existing = store.get(keyOf({ pk: put.Item.pk, sk: put.Item.sk }));
+          if (put.ConditionExpression === "attribute_exists(pk) AND #version = :expectedVersion") {
+            const expected = put.ExpressionAttributeValues[":expectedVersion"];
+            if (!existing || existing.version !== expected) {
+              reasons.push({ Code: "ConditionalCheckFailed" });
+              failed = true;
+              continue;
+            }
+          } else if (put.ConditionExpression === "attribute_not_exists(pk)" && existing) {
+            reasons.push({ Code: "ConditionalCheckFailed" });
+            failed = true;
+            continue;
+          }
+          reasons.push({ Code: "None" });
+        }
+        if (failed) throw transactionCanceled(reasons);
+        for (const entry of input.TransactItems || []) {
+          const put = entry.Put;
+          store.set(keyOf({ pk: put.Item.pk, sk: put.Item.sk }), structuredClone(put.Item));
+        }
+        return {};
+      }
+
+      throw new Error(`Unsupported command: ${name}`);
+    },
+  };
+}
+
+function assertStockInvariant(work) {
+  const held = new Map();
+  for (const ticket of work.tickets) {
+    if (ticket.status === "Reserved" || ticket.status === "Ready") {
+      for (const { variantId, qty } of ticket.lines) {
+        held.set(variantId, (held.get(variantId) ?? 0) + qty);
+      }
+    }
+  }
+  for (const variant of work.catalog) {
+    const { received, available, delivered } = work.stock[variant.id];
+    const h = held.get(variant.id) ?? 0;
+    assert.ok(available >= 0, variant.id);
+    assert.equal(received, available + h + delivered, variant.id);
+  }
+}
+
+async function setupLiveHarness(t) {
+  const docClient = createInMemoryDocClient();
+  const tempDir = mkdtempSync(join(tmpdir(), "raahatsetu-e2e-"));
+  t.after(() => rmSync(tempDir, { recursive: true, force: true }));
+  const passesPath = join(tempDir, "local-passes.json");
+
+  await seedDrive({
+    docClient,
+    tableName: "e2e-table",
+    driveId: "winter-demo",
+    withTickets: false,
+    passesOutPath: passesPath,
+  });
+
+  const saved = JSON.parse(readFileSync(passesPath, "utf8")).operators;
+  const svc = createPlatform({ docClient, tableName: "e2e-table", driveId: "winter-demo" });
+  const server = createApp(svc).listen(0, "127.0.0.1");
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  await once(server, "listening");
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  async function postAction(pass, operationId, type, payload) {
+    const res = await fetch(`${base}/actions`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${pass}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ operationId, type, payload }),
+    });
+    return { status: res.status, body: await res.json() };
+  }
+
+  async function getWork(pass) {
+    const res = await fetch(`${base}/work`, {
+      headers: { authorization: `Bearer ${pass}` },
+      cache: "no-store",
+    });
+    return { status: res.status, body: await res.json() };
+  }
+
+  async function getNeeds() {
+    const res = await fetch(`${base}/needs`, { cache: "no-store" });
+    return { status: res.status, body: await res.json() };
+  }
+
+  return {
+    base,
+    deskPass: saved["desk-1"].pass,
+    eastPass: saved["mediator-east"].pass,
+    westPass: saved["mediator-west"].pass,
+    postAction,
+    getWork,
+    getNeeds,
+  };
+}
+
+test("end-to-end two-household donor, mediator, intake, pack, delivery, and new variant flow", async (t) => {
+  const h = await setupLiveHarness(t);
+
+  const deskPage = await fetch(`${h.base}/desk`);
+  assert.equal(deskPage.status, 200);
+  const deskHtml = await deskPage.text();
+  assert.match(deskHtml, /\/work/);
+  assert.match(deskHtml, /\/actions/);
+  assert.equal(deskHtml.includes("sampleWork"), false);
+
+  // Mediators register RQ-001 (East) and RQ-002 (West).
+  const regA = await h.postAction(h.eastPass, "op-reg-a", "registerRequest", {
+    pointId: "east",
+    lines: [
+      { variantId: "blanket", qty: 1 },
+      { variantId: "socks", qty: 1 },
+      { variantId: "sweater-child-m", qty: 1 },
+    ],
+  });
+  assert.equal(regA.status, 200);
+  assert.deepEqual(regA.body.result, { ticketId: "RQ-001" });
+
+  const regB = await h.postAction(h.westPass, "op-reg-b", "registerRequest", {
+    pointId: "west",
+    lines: [
+      { variantId: "shawl", qty: 1 },
+      { variantId: "sweater-child-m", qty: 1 },
+    ],
+  });
+  assert.equal(regB.status, 200);
+  assert.deepEqual(regB.body.result, { ticketId: "RQ-002" });
+
+  // Donor checks recommendations twice: child-M sweater completes 1, blanket=0, adult-M=0.
+  const needs1 = await h.getNeeds();
+  const needs2 = await h.getNeeds();
+  assert.deepEqual(needs1.body, needs2.body);
+  assert.equal(needs1.body.waitingCount, 2);
+  const byId = Object.fromEntries(needs1.body.variants.map((v) => [v.id, v.additionalKits]));
+  assert.equal(byId.blanket, 0);
+  assert.equal(byId["sweater-adult-m"], 0);
+  assert.equal(byId["sweater-child-m"], 1);
+
+  // Desk records intake of 1 child-M sweater -> RQ-001 becomes Reserved, RQ-002 stays Waiting.
+  const intake = await h.postAction(h.deskPass, "op-intake-1", "confirmIntake", {
+    variantId: "sweater-child-m",
+    qty: 1,
+  });
+  assert.equal(intake.status, 200);
+
+  let deskWork = (await h.getWork(h.deskPass)).body;
+  assertStockInvariant(deskWork);
+  assert.equal(deskWork.tickets.find((x) => x.id === "RQ-001").status, "Reserved");
+  assert.equal(deskWork.tickets.find((x) => x.id === "RQ-002").status, "Waiting");
+  assert.equal(deskWork.stock.blanket.available, 1);
+  assert.equal(deskWork.stock.shawl.available, 1);
+  assert.equal(deskWork.stock["sweater-adult-m"].available, 1);
+  assert.equal(deskWork.stock.socks.available, 0);
+  assert.equal(deskWork.stock["sweater-child-m"].available, 0);
+
+  // Desk packs RQ-001 -> mediator-east sees Ready; stock invariant holds.
+  assert.equal((await h.postAction(h.deskPass, "op-pack-1", "markPacked", { ticketId: "RQ-001" })).status, 200);
+  const eastWorkReady = (await h.getWork(h.eastPass)).body;
+  assert.deepEqual(eastWorkReady.tickets.map((x) => [x.id, x.status]), [["RQ-001", "Ready"]]);
+  assertStockInvariant((await h.getWork(h.deskPass)).body);
+
+  // Desk records delivery -> mediator-east sees Delivered; donor still sees RQ-002 needing child-M sweater.
+  assert.equal((await h.postAction(h.deskPass, "op-deliv-1", "recordDelivery", { ticketId: "RQ-001" })).status, 200);
+  const eastWorkDeliv = (await h.getWork(h.eastPass)).body;
+  assert.deepEqual(eastWorkDeliv.tickets.map((x) => [x.id, x.status]), [["RQ-001", "Delivered"]]);
+
+  deskWork = (await h.getWork(h.deskPass)).body;
+  assertStockInvariant(deskWork);
+  assert.equal(deskWork.stock["sweater-child-m"].delivered, 1);
+
+  const needsAfterDeliv = (await h.getNeeds()).body;
+  assert.equal(needsAfterDeliv.waitingCount, 1);
+  assert.equal(needsAfterDeliv.variants.find((v) => v.id === "sweater-child-m").additionalKits, 1);
+
+  // Add a brand-new catalog variant (Muffler), request it, receive it, pack and deliver it.
+  const addMuffler = await h.postAction(h.deskPass, "op-add-muffler", "addVariant", {
+    name: "Muffler",
+    size: "standard",
+    unit: "piece",
+  });
+  assert.equal(addMuffler.status, 200);
+  const mufflerId = addMuffler.body.result.variantId;
+
+  const regC = await h.postAction(h.eastPass, "op-reg-c", "registerRequest", {
+    pointId: "east",
+    lines: [{ variantId: mufflerId, qty: 1 }],
+  });
+  assert.equal(regC.status, 200);
+  assert.equal((await h.getNeeds()).body.variants.find((v) => v.id === mufflerId).additionalKits, 1);
+
+  assert.equal((await h.postAction(h.deskPass, "op-in-muf", "confirmIntake", { variantId: mufflerId, qty: 1 })).status, 200);
+  assert.equal((await h.postAction(h.deskPass, "op-pack-c", "markPacked", { ticketId: "RQ-003" })).status, 200);
+  assert.equal((await h.postAction(h.deskPass, "op-deliv-c", "recordDelivery", { ticketId: "RQ-003" })).status, 200);
+  deskWork = (await h.getWork(h.deskPass)).body;
+  assertStockInvariant(deskWork);
+  assert.equal(deskWork.stock[mufflerId].delivered, 1);
+});
+
+test("end-to-end return rehearsal restores stock, reallocates B, and replays return idempotently", async (t) => {
+  const h = await setupLiveHarness(t);
+
+  await h.postAction(h.eastPass, "ret-reg-a", "registerRequest", {
+    pointId: "east",
+    lines: [
+      { variantId: "blanket", qty: 1 },
+      { variantId: "socks", qty: 1 },
+      { variantId: "sweater-child-m", qty: 1 },
+    ],
+  });
+  await h.postAction(h.westPass, "ret-reg-b", "registerRequest", {
+    pointId: "west",
+    lines: [
+      { variantId: "shawl", qty: 1 },
+      { variantId: "sweater-child-m", qty: 1 },
+    ],
+  });
+  await h.postAction(h.deskPass, "ret-intake", "confirmIntake", { variantId: "sweater-child-m", qty: 1 });
+  await h.postAction(h.deskPass, "ret-pack", "markPacked", { ticketId: "RQ-001" });
+
+  // Uncounted return is rejected.
+  const rejected = await h.postAction(h.deskPass, "ret-bad-cancel", "cancelTicket", {
+    ticketId: "RQ-001",
+    returnCounted: false,
+  });
+  assert.equal(rejected.status, 409);
+
+  // Accounted-for return cancels RQ-001 and reallocates child-M sweater + shawl to RQ-002.
+  const returned = await h.postAction(h.deskPass, "ret-cancel-a", "cancelTicket", {
+    ticketId: "RQ-001",
+    returnCounted: true,
+  });
+  assert.equal(returned.status, 200);
+
+  const replayed = await h.postAction(h.deskPass, "ret-cancel-a", "cancelTicket", {
+    ticketId: "RQ-001",
+    returnCounted: true,
+  });
+  assert.equal(replayed.status, 200);
+  assert.deepEqual(replayed.body, returned.body);
+
+  const deskWork = (await h.getWork(h.deskPass)).body;
+  assertStockInvariant(deskWork);
+  assert.equal(deskWork.tickets.find((x) => x.id === "RQ-001").status, "Cancelled");
+  assert.equal(deskWork.tickets.find((x) => x.id === "RQ-002").status, "Reserved");
+  assert.equal(deskWork.stock.blanket.available, 2);
+  assert.equal(deskWork.stock.socks.available, 1);
+  assert.equal(deskWork.stock.shawl.available, 0);
+  assert.equal(deskWork.stock["sweater-child-m"].available, 0);
+
+  const needsAfterReturn = (await h.getNeeds()).body;
+  assert.equal(needsAfterReturn.waitingCount, 0);
+  assert.deepEqual(needsAfterReturn.nearestGap, []);
+
+  // Direct domain call rejects mediator actor with 403.
+  assert.throws(
+    () => applyDeskAction(deskWork, { id: "mediator-east", role: "mediator" }, "confirmIntake", { variantId: "blanket", qty: 1 }),
+    (err) => err.status === 403 && err.code === "FORBIDDEN",
+  );
+});
