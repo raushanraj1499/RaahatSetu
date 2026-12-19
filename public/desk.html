@@ -13,7 +13,7 @@
     h3 { font-size: 1.05rem; margin: 0; }
     .meta { color: #4e5f62; font-size: 0.9rem; margin: 0; }
     section { margin-top: 1.75rem; }
-    .table-wrap, .ticket {
+    .table-wrap, .ticket, .stock-form {
       background: #fff;
       border: 1px solid #d9ded9;
       border-radius: 0.75rem;
@@ -50,8 +50,37 @@
     [data-status="Delivered"] .status { background: #e3ece9; }
     caption { text-align: left; font-weight: 600; padding: 0.7rem 0 0.35rem; }
     .ticket th, .ticket td { padding: 0.35rem 0.4rem; }
+    .stock-forms {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.75rem;
+      margin-top: 0.75rem;
+    }
+    .stock-form { display: grid; align-content: start; gap: 0.6rem; padding: 0.85rem; }
+    .fields { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+    .field { display: grid; gap: 0.25rem; flex: 1 1 7rem; min-width: 0; font-size: 0.9rem; }
+    #intake-form .field:first-child { flex: 2 1 12rem; }
+    .field input, .field select, button {
+      box-sizing: border-box;
+      font: inherit;
+      border: 1px solid #78a59b;
+      border-radius: 0.35rem;
+      padding: 0.4rem 0.6rem;
+    }
+    .field input, .field select { width: 100%; background: #fff; color: inherit; }
+    button { justify-self: start; background: #225e58; color: #fff; font-weight: 600; cursor: pointer; }
+    button:focus-visible, input:focus-visible, select:focus-visible {
+      outline: 2px solid #225e58;
+      outline-offset: 2px;
+    }
+    .form-message[data-error] { color: #9c2929; }
+    .form-message { min-height: 1.5em; }
+    .ticket-actions { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.5rem; margin-top: 0.7rem; }
+    .cancel-form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+    .return-count { display: flex; align-items: flex-start; gap: 0.35rem; font-size: 0.9rem; width: 100%; }
+    .cancel-form button { background: #fff; border-color: #ad7973; color: #822d26; }
     @media (max-width: 42rem) {
-      .tickets { grid-template-columns: minmax(0, 1fr); }
+      .tickets, .stock-forms { grid-template-columns: minmax(0, 1fr); }
     }
   </style>
 </head>
@@ -60,7 +89,7 @@
     <header>
       <a class="home-link" href="/">&larr; RaahatSetu</a>
       <h1>NGO desk</h1>
-      <p class="meta">Sample data for the winter drive</p>
+      <p class="meta">Sample data for the winter drive. Reload to reset changes.</p>
     </header>
 
     <section aria-labelledby="stock-heading">
@@ -82,6 +111,33 @@
         </table>
       </div>
       <p id="stock-note" class="meta">Held stock is set aside for Reserved and Ready kits.</p>
+      <div class="stock-forms">
+        <form id="variant-form" class="stock-form" aria-labelledby="variant-heading">
+          <h3 id="variant-heading">Add a catalog variant</h3>
+          <div class="fields">
+            <label class="field">Item name<input name="name" maxlength="64" required></label>
+            <label class="field">Size<input name="size" maxlength="64" required></label>
+            <label class="field">Unit<input name="unit" maxlength="64" required></label>
+          </div>
+          <button type="submit">Add variant</button>
+          <p class="meta form-message" role="status"></p>
+        </form>
+        <form id="intake-form" class="stock-form" aria-labelledby="intake-heading">
+          <h3 id="intake-heading">Confirm intake</h3>
+          <div class="fields">
+            <label class="field">Catalog variant
+              <select name="variantId" required>
+                <option value="">Choose an item</option>
+              </select>
+            </label>
+            <label class="field">Quantity received
+              <input name="qty" type="number" min="1" step="1" required>
+            </label>
+          </div>
+          <button type="submit">Record intake</button>
+          <p class="meta form-message" role="status"></p>
+        </form>
+      </div>
     </section>
 
     <section aria-labelledby="tickets-heading">
@@ -112,6 +168,16 @@
         <tbody></tbody>
       </table>
     </article>
+  </template>
+
+  <template id="cancel-template">
+    <form class="cancel-form">
+      <label class="return-count">
+        <input name="returnCounted" type="checkbox" required>
+        <span>I counted the full kit back into stock.</span>
+      </label>
+      <button type="submit">Cancel and return kit</button>
+    </form>
   </template>
 
   <script type="module">
@@ -176,35 +242,15 @@
       }
     }
 
-    function renderDesk({ catalog, stock, meetingPoints, tickets }) {
-      const byVariant = new Map(catalog.map((variant) => [variant.id, variant]));
-      const byPoint = new Map(meetingPoints.map((point) => [point.id, point.label]));
+    function renderStock({ catalog, stock, tickets }) {
       const held = new Map();
-      const ticketList = document.querySelector("#tickets");
-      const template = document.querySelector("#ticket-template");
-      const ticketCards = document.createDocumentFragment();
-
       for (const ticket of tickets) {
-        const holdsStock = ticket.status === "Reserved" || ticket.status === "Ready";
-        const card = template.content.firstElementChild.cloneNode(true);
-        card.dataset.status = ticket.status;
-        card.querySelector("h3").textContent = ticket.id;
-        card.querySelector(".meta").textContent = byPoint.get(ticket.pointId) ?? ticket.pointId;
-        card.querySelector(".status").textContent = ticket.status;
-        const listTitle = ticket.status === "Delivered" ? "Delivered items" : "Requested items";
-        card.querySelector("caption").textContent = holdsStock ? "Packing list" : listTitle;
-
-        const lines = card.querySelector("tbody");
-        for (const { variantId, qty } of ticket.lines) {
-          const variant = byVariant.get(variantId) ?? { name: variantId, size: "—", unit: "—" };
-          appendVariantRow(lines, variant, [qty]);
-          if (holdsStock) {
+        if (ticket.status === "Reserved" || ticket.status === "Ready") {
+          for (const { variantId, qty } of ticket.lines) {
             held.set(variantId, (held.get(variantId) ?? 0) + qty);
           }
         }
-        ticketCards.append(card);
       }
-      ticketList.replaceChildren(ticketCards);
 
       const stockRows = document.querySelector("#stock-rows");
       stockRows.replaceChildren();
@@ -214,7 +260,180 @@
       }
     }
 
-    renderDesk(sampleWork);
+    const ticketActions = {
+      Waiting: { cancelTicket: "Cancelled" },
+      Reserved: { markPacked: "Ready", cancelTicket: "Cancelled" },
+      Ready: { recordDelivery: "Delivered", cancelTicket: "Cancelled" },
+    };
+
+    // Sample actions use the shared payload fields and update the page's fixture.
+    function applySampleHandoff(type, { ticketId, returnCounted }) {
+      const ticket = sampleWork.tickets.find(({ id }) => id === ticketId);
+      const nextStatus = ticketActions[ticket?.status]?.[type];
+      if (!nextStatus) return false;
+
+      const holdsStock = ticket.status === "Reserved" || ticket.status === "Ready";
+      if (type === "cancelTicket" && holdsStock && returnCounted !== true) return false;
+
+      if (holdsStock && (type === "recordDelivery" || type === "cancelTicket")) {
+        const field = type === "recordDelivery" ? "delivered" : "available";
+        for (const { variantId, qty } of ticket.lines) {
+          sampleWork.stock[variantId][field] += qty;
+        }
+      }
+      ticket.status = nextStatus;
+      return true;
+    }
+
+    function renderTicket(ticket) {
+      const card = document.querySelector("#ticket-template").content.firstElementChild.cloneNode(true);
+      const point = sampleWork.meetingPoints.find(({ id }) => id === ticket.pointId);
+      const holdsStock = ticket.status === "Reserved" || ticket.status === "Ready";
+      card.dataset.status = ticket.status;
+      card.querySelector("h3").textContent = ticket.id;
+      card.querySelector(".meta").textContent = point?.label ?? ticket.pointId;
+      card.querySelector(".status").textContent = ticket.status;
+      const listTitle = ticket.status === "Delivered" ? "Delivered items" : "Requested items";
+      card.querySelector("caption").textContent = holdsStock ? "Packing list" : listTitle;
+
+      const lines = card.querySelector("tbody");
+      for (const { variantId, qty } of ticket.lines) {
+        const variant = sampleWork.catalog.find(({ id }) => id === variantId);
+        appendVariantRow(lines, variant ?? { name: variantId, size: "—", unit: "—" }, [qty]);
+      }
+
+      const actions = ticketActions[ticket.status];
+      if (!actions) return card;
+
+      const controls = document.createElement("div");
+      controls.className = "ticket-actions";
+      const ticketId = ticket.id;
+      function submitHandoff(type, payload) {
+        if (!applySampleHandoff(type, payload)) return;
+        renderStock(sampleWork);
+        const updatedCard = renderTicket(ticket);
+        card.replaceWith(updatedCard);
+        updatedCard.tabIndex = -1;
+        updatedCard.setAttribute("aria-label", `${ticketId}, ${ticket.status}`);
+        updatedCard.focus();
+      }
+
+      if (holdsStock) {
+        const type = actions.markPacked ? "markPacked" : "recordDelivery";
+        const primary = document.createElement("button");
+        primary.type = "button";
+        primary.textContent = type === "markPacked" ? "Mark packed" : "Record delivery";
+        primary.addEventListener("click", () => submitHandoff(type, { ticketId }));
+        controls.append(primary);
+      }
+
+      const cancel = document.querySelector("#cancel-template").content.firstElementChild.cloneNode(true);
+      if (!holdsStock) {
+        cancel.querySelector(".return-count").remove();
+        cancel.querySelector("button").textContent = "Cancel ticket";
+      }
+      cancel.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const payload = { ticketId };
+        if (holdsStock) payload.returnCounted = cancel.elements.returnCounted.checked;
+        submitHandoff("cancelTicket", payload);
+      });
+      controls.append(cancel);
+      card.append(controls);
+      return card;
+    }
+
+    const variantForm = document.querySelector("#variant-form");
+    const intakeForm = document.querySelector("#intake-form");
+    const intakeVariant = intakeForm.elements.variantId;
+
+    function variantLabel({ name, size, unit }) {
+      return `${name} · ${size} · ${unit}`;
+    }
+
+    function addIntakeOption(variant) {
+      intakeVariant.add(new Option(variantLabel(variant), variant.id));
+    }
+
+    function showFormMessage(form, text, error = false) {
+      const message = form.querySelector(".form-message");
+      message.toggleAttribute("data-error", error);
+      message.textContent = text;
+    }
+
+    function sampleVariantKey({ name, size, unit }) {
+      return JSON.stringify([name, size, unit].map((label) => label.trim().toLowerCase()));
+    }
+
+    function addSampleVariant(payload) {
+      const { name, size, unit } = payload;
+      if (!name || !size || !unit) throw new Error("Enter an item name, size, and unit.");
+      const key = sampleVariantKey(payload);
+      const { catalog, stock } = sampleWork;
+      if (catalog.some((variant) => sampleVariantKey(variant) === key)) {
+        throw new Error("This item, size, and unit already exist in the catalog.");
+      }
+      if (catalog.length >= 30) throw new Error("This drive has reached the 30-variant limit.");
+
+      const variant = { id: `sample-variant-${catalog.length + 1}`, name, size, unit };
+      catalog.push(variant);
+      stock[variant.id] = { received: 0, available: 0, delivered: 0 };
+      return variant;
+    }
+
+    function confirmSampleIntake({ variantId, qty }) {
+      const variant = sampleWork.catalog.find(({ id }) => id === variantId);
+      if (!variant) throw new Error("Choose a catalog variant.");
+      if (!Number.isSafeInteger(qty) || qty < 1) throw new Error("Enter a positive whole quantity.");
+
+      const stock = sampleWork.stock[variantId];
+      const received = stock.received + qty;
+      if (!Number.isSafeInteger(received)) throw new Error("The resulting stock counts are too large.");
+      stock.received = received;
+      stock.available += qty;
+      return variant;
+    }
+
+    variantForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const fields = new FormData(variantForm);
+      const payload = {
+        name: fields.get("name").trim(),
+        size: fields.get("size").trim(),
+        unit: fields.get("unit").trim(),
+      };
+      let variant;
+      try {
+        variant = addSampleVariant(payload);
+      } catch (error) {
+        showFormMessage(variantForm, error.message, true);
+        return;
+      }
+      addIntakeOption(variant);
+      variantForm.reset();
+      renderStock(sampleWork);
+      showFormMessage(variantForm, `Added ${variantLabel(variant)}.`);
+    });
+
+    intakeForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const quantity = intakeForm.elements.qty;
+      const payload = { variantId: intakeVariant.value, qty: quantity.valueAsNumber };
+      let variant;
+      try {
+        variant = confirmSampleIntake(payload);
+      } catch (error) {
+        showFormMessage(intakeForm, error.message, true);
+        return;
+      }
+      quantity.value = "";
+      renderStock(sampleWork);
+      showFormMessage(intakeForm, `Recorded ${payload.qty} for ${variantLabel(variant)}.`);
+    });
+
+    sampleWork.catalog.forEach(addIntakeOption);
+    renderStock(sampleWork);
+    document.querySelector("#tickets").replaceChildren(...sampleWork.tickets.map(renderTicket));
   </script>
 </body>
 </html>
