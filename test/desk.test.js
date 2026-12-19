@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createDemoDrive } from "../demo/fixture.js";
+import { limits } from "../src/contracts.js";
 import { applyDeskAction } from "../src/desk.js";
 
 const deskActor = { id: "desk-demo", role: "desk", driveId: "winter-demo" };
@@ -128,6 +129,76 @@ test("confirmIntake rejects stock count overflow without changing the draft", ()
   assert.throws(
     () => applyDeskAction(draft, deskActor, "confirmIntake", { variantId, qty: 1 }),
     { status: 400, code: "INVALID_INPUT" },
+  );
+  assert.deepEqual(draft, before);
+});
+
+test("addVariant gives a muffler a stable ID and zero stock", () => {
+  const draft = createDemoDrive();
+  const expected = structuredClone(draft);
+  const { variantId } = applyDeskAction(draft, deskActor, "addVariant", {
+    name: "  Muffler ", size: " standard ", unit: " piece ",
+  });
+
+  assert.match(variantId, /^[A-Za-z0-9_-]+$/);
+  assert.ok(!Object.hasOwn(expected.stock, variantId));
+  expected.catalog.push({ id: variantId, name: "Muffler", size: "standard", unit: "piece" });
+  expected.stock[variantId] = { received: 0, available: 0, delivered: 0 };
+  assert.deepEqual(draft, expected);
+
+  const anotherDraft = createDemoDrive();
+  const otherVariant = applyDeskAction(anotherDraft, deskActor, "addVariant", {
+    name: "Muffler", size: "standard", unit: "pair",
+  });
+  assert.notEqual(otherVariant.variantId, variantId);
+  assert.deepEqual(applyDeskAction(anotherDraft, deskActor, "addVariant", {
+    name: "mUfFlEr", size: " STANDARD ", unit: " PIECE ",
+  }), { variantId });
+});
+
+test("addVariant rejects a trimmed, case-insensitive duplicate without changing the draft", () => {
+  const draft = createDemoDrive();
+  const before = structuredClone(draft);
+
+  assert.throws(
+    () => applyDeskAction(draft, deskActor, "addVariant", {
+      name: " sweater ", size: " CHILD-m ", unit: " PIECE ",
+    }),
+    { status: 409, code: "DUPLICATE_VARIANT" },
+  );
+  assert.deepEqual(draft, before);
+});
+
+test("addVariant rejects invalid labels without changing the draft", () => {
+  const valid = { name: "Muffler", size: "standard", unit: "piece" };
+  for (const payload of [undefined, { ...valid, name: "   " }, { ...valid, size: 2 },
+    { ...valid, unit: "p".repeat(65) }]) {
+    const draft = createDemoDrive();
+    const before = structuredClone(draft);
+    assert.throws(
+      () => applyDeskAction(draft, deskActor, "addVariant", payload),
+      { status: 400, code: "INVALID_INPUT" },
+    );
+    assert.deepEqual(draft, before);
+  }
+});
+
+test("addVariant allows the last catalog slot and rejects additions at capacity", () => {
+  const draft = createDemoDrive();
+  for (let slot = draft.catalog.length; slot < limits.variants; slot += 1) {
+    applyDeskAction(draft, deskActor, "addVariant", {
+      name: "Muffler", size: `size ${slot}`, unit: "piece",
+    });
+  }
+  assert.equal(draft.catalog.length, limits.variants);
+  assert.equal(Object.keys(draft.stock).length, limits.variants);
+  const before = structuredClone(draft);
+
+  assert.throws(
+    () => applyDeskAction(draft, deskActor, "addVariant", {
+      name: "Muffler", size: "standard", unit: "piece",
+    }),
+    { status: 409, code: "CAPACITY_EXCEEDED" },
   );
   assert.deepEqual(draft, before);
 });

@@ -1,8 +1,46 @@
-import { ApiError, unfinished } from "./contracts.js";
+import { createHash } from "node:crypto";
+import { ApiError, limits, unfinished } from "./contracts.js";
+import { variantKey } from "./matching.js";
+
+const maxVariantLabelLength = 64;
+
+function addVariant(drive, payload) {
+  const labels = [payload?.name, payload?.size, payload?.unit]
+    .map((label) => typeof label === "string" ? label.trim() : "");
+  if (labels.some((label) => !label || label.length > maxVariantLabelLength)) {
+    throw new ApiError(
+      400,
+      "INVALID_INPUT",
+      `Enter a name, size, and unit of 1 to ${maxVariantLabelLength} characters each.`,
+    );
+  }
+
+  const [name, size, unit] = labels;
+  const variant = { name, size, unit };
+  const key = variantKey(variant);
+  if (drive.catalog.some((entry) => variantKey(entry) === key)) {
+    throw new ApiError(409, "DUPLICATE_VARIANT", "This item, size, and unit already exist in the catalog.");
+  }
+  if (drive.catalog.length >= limits.variants) {
+    throw new ApiError(409, "CAPACITY_EXCEEDED", `This drive has reached the ${limits.variants}-variant limit.`);
+  }
+
+  const variantId = `variant-${createHash("sha256").update(key).digest("base64url")}`;
+  if (Object.hasOwn(drive.stock, variantId) || drive.catalog.some((entry) => entry.id === variantId)) {
+    throw new ApiError(409, "VARIANT_ID_CONFLICT", "The generated variant ID is already in use.");
+  }
+
+  drive.catalog.push({ id: variantId, ...variant });
+  drive.stock[variantId] = { received: 0, available: 0, delivered: 0 };
+  return { variantId };
+}
 
 // Owner 3. Validate and apply one desk action to the draft.
 // Return the changed ticketId or variantId for the operation receipt.
 export function applyDeskAction(drive, actor, type, payload) {
+  if (type === "addVariant") {
+    return addVariant(drive, payload);
+  }
   if (type !== "confirmIntake") {
     throw unfinished("NGO desk actions");
   }
