@@ -209,4 +209,10 @@ test("shared router allocates after registration and isolates each mediator on G
   assert.equal(needs.waitingCount, 1);
   const childSweater = needs.variants.find((v) => v.id === "sweater-child-m");
   assert.equal(childSweater.additionalKits, 1);
+
+  const page = await fetch(`${base}/mediator`);
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  assert.match(html, /Register household/);
+  assert.match(html, /Your household tickets/);
 });
