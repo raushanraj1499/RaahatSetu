@@ -35,7 +35,7 @@ function addVariant(drive, payload) {
   return { variantId };
 }
 
-function markPacked(drive, payload) {
+function findTicket(drive, payload) {
   const { ticketId } = payload ?? {};
   if (typeof ticketId !== "string" || !ticketId.trim()) {
     throw new ApiError(400, "INVALID_INPUT", "Supply a ticket ID.");
@@ -45,12 +45,41 @@ function markPacked(drive, payload) {
   if (!ticket) {
     throw new ApiError(400, "INVALID_INPUT", "Choose a known ticket.");
   }
+  return ticket;
+}
+
+function markPacked(drive, payload) {
+  const ticket = findTicket(drive, payload);
   if (ticket.status !== "Reserved") {
     throw new ApiError(409, "INVALID_TRANSITION", "Only Reserved tickets can be marked packed.");
   }
 
   ticket.status = "Ready";
-  return { ticketId };
+  return { ticketId: ticket.id };
+}
+
+function recordDelivery(drive, payload) {
+  const ticket = findTicket(drive, payload);
+  if (ticket.status !== "Ready") {
+    throw new ApiError(409, "INVALID_TRANSITION", "Only Ready tickets can be delivered.");
+  }
+
+  const deliveredCounts = new Map();
+  for (const { variantId, qty } of ticket.lines) {
+    const stock = Object.hasOwn(drive.stock, variantId) ? drive.stock[variantId] : undefined;
+    const current = deliveredCounts.get(stock) ?? stock?.delivered;
+    if (!Number.isSafeInteger(current) || current < 0 || !Number.isSafeInteger(qty) || qty <= 0 ||
+        !Number.isSafeInteger(current + qty)) {
+      throw new ApiError(409, "INVALID_TRANSITION", "The kit's stock counts prevent delivery.");
+    }
+    deliveredCounts.set(stock, current + qty);
+  }
+
+  for (const [stock, delivered] of deliveredCounts) {
+    stock.delivered = delivered;
+  }
+  ticket.status = "Delivered";
+  return { ticketId: ticket.id };
 }
 
 // Owner 3. Validate and apply one desk action to the draft.
@@ -61,6 +90,9 @@ export function applyDeskAction(drive, actor, type, payload) {
   }
   if (type === "markPacked") {
     return markPacked(drive, payload);
+  }
+  if (type === "recordDelivery") {
+    return recordDelivery(drive, payload);
   }
   if (type !== "confirmIntake") {
     throw unfinished("NGO desk actions");

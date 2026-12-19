@@ -239,3 +239,65 @@ test("markPacked rejects invalid or unknown ticket IDs without changing the draf
     assert.deepEqual(draft, before);
   }
 });
+
+test("recordDelivery moves the full Ready kit into delivered stock once", () => {
+  const { draft, ticket } = readyTicket();
+  // Hold both blankets to exercise a line with more than one unit.
+  ticket.lines.find((line) => line.variantId === "blanket").qty = 2;
+  draft.stock.blanket.available -= 1;
+  const payload = { ticketId: ticket.id };
+  const expected = structuredClone(draft);
+  expected.tickets[0].status = "Delivered";
+  expected.stock.blanket.delivered = 2;
+  expected.stock.socks.delivered = 1;
+  expected.stock["sweater-child-m"].delivered = 1;
+
+  assert.deepEqual(applyDeskAction(draft, deskActor, "recordDelivery", payload), payload);
+  assert.deepEqual(draft, expected);
+  for (const [variantId, { received, available, delivered }] of Object.entries(draft.stock)) {
+    assert.equal(received, available + delivered, variantId);
+  }
+
+  assert.throws(
+    () => applyDeskAction(draft, deskActor, "recordDelivery", payload),
+    { status: 409, code: "INVALID_TRANSITION" },
+  );
+  assert.deepEqual(draft, expected);
+});
+
+test("recordDelivery rejects Waiting, Reserved, and Cancelled tickets without changing the draft", () => {
+  const cancelled = waitingTicket();
+  cancelled.ticket.status = "Cancelled";
+  for (const { draft, ticket } of [waitingTicket(), reservedTicket(), cancelled]) {
+    const before = structuredClone(draft);
+
+    assert.throws(
+      () => applyDeskAction(draft, deskActor, "recordDelivery", { ticketId: ticket.id }),
+      { status: 409, code: "INVALID_TRANSITION" },
+    );
+    assert.deepEqual(draft, before);
+  }
+});
+
+test("recordDelivery rejects an unknown ticket ID without changing the draft", () => {
+  const { draft } = readyTicket();
+  const before = structuredClone(draft);
+
+  assert.throws(
+    () => applyDeskAction(draft, deskActor, "recordDelivery", { ticketId: "RQ-999" }),
+    { status: 400, code: "INVALID_INPUT" },
+  );
+  assert.deepEqual(draft, before);
+});
+
+test("recordDelivery leaves the full draft unchanged if a later stock line is missing", () => {
+  const { draft, ticket } = readyTicket();
+  delete draft.stock["sweater-child-m"];
+  const before = structuredClone(draft);
+
+  assert.throws(
+    () => applyDeskAction(draft, deskActor, "recordDelivery", { ticketId: ticket.id }),
+    { status: 409, code: "INVALID_TRANSITION" },
+  );
+  assert.deepEqual(draft, before);
+});
