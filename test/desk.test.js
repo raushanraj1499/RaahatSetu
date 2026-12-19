@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createDemoDrive } from "../demo/fixture.js";
+import { limits } from "../src/contracts.js";
 import { applyDeskAction } from "../src/desk.js";
 
 const deskActor = { id: "desk-demo", role: "desk", driveId: "winter-demo" };
@@ -128,6 +129,249 @@ test("confirmIntake rejects stock count overflow without changing the draft", ()
   assert.throws(
     () => applyDeskAction(draft, deskActor, "confirmIntake", { variantId, qty: 1 }),
     { status: 400, code: "INVALID_INPUT" },
+  );
+  assert.deepEqual(draft, before);
+});
+
+test("addVariant gives a muffler a stable ID and zero stock", () => {
+  const draft = createDemoDrive();
+  const expected = structuredClone(draft);
+  const { variantId } = applyDeskAction(draft, deskActor, "addVariant", {
+    name: "  Muffler ", size: " standard ", unit: " piece ",
+  });
+
+  assert.match(variantId, /^[A-Za-z0-9_-]+$/);
+  assert.ok(!Object.hasOwn(expected.stock, variantId));
+  expected.catalog.push({ id: variantId, name: "Muffler", size: "standard", unit: "piece" });
+  expected.stock[variantId] = { received: 0, available: 0, delivered: 0 };
+  assert.deepEqual(draft, expected);
+
+  const anotherDraft = createDemoDrive();
+  const otherVariant = applyDeskAction(anotherDraft, deskActor, "addVariant", {
+    name: "Muffler", size: "standard", unit: "pair",
+  });
+  assert.notEqual(otherVariant.variantId, variantId);
+  assert.deepEqual(applyDeskAction(anotherDraft, deskActor, "addVariant", {
+    name: "mUfFlEr", size: " STANDARD ", unit: " PIECE ",
+  }), { variantId });
+});
+
+test("addVariant rejects a trimmed, case-insensitive duplicate without changing the draft", () => {
+  const draft = createDemoDrive();
+  const before = structuredClone(draft);
+
+  assert.throws(
+    () => applyDeskAction(draft, deskActor, "addVariant", {
+      name: " sweater ", size: " CHILD-m ", unit: " PIECE ",
+    }),
+    { status: 409, code: "DUPLICATE_VARIANT" },
+  );
+  assert.deepEqual(draft, before);
+});
+
+test("addVariant rejects invalid labels without changing the draft", () => {
+  const valid = { name: "Muffler", size: "standard", unit: "piece" };
+  for (const payload of [undefined, { ...valid, name: "   " }, { ...valid, size: 2 },
+    { ...valid, unit: "p".repeat(65) }]) {
+    const draft = createDemoDrive();
+    const before = structuredClone(draft);
+    assert.throws(
+      () => applyDeskAction(draft, deskActor, "addVariant", payload),
+      { status: 400, code: "INVALID_INPUT" },
+    );
+    assert.deepEqual(draft, before);
+  }
+});
+
+test("addVariant allows the last catalog slot and rejects additions at capacity", () => {
+  const draft = createDemoDrive();
+  for (let slot = draft.catalog.length; slot < limits.variants; slot += 1) {
+    applyDeskAction(draft, deskActor, "addVariant", {
+      name: "Muffler", size: `size ${slot}`, unit: "piece",
+    });
+  }
+  assert.equal(draft.catalog.length, limits.variants);
+  assert.equal(Object.keys(draft.stock).length, limits.variants);
+  const before = structuredClone(draft);
+
+  assert.throws(
+    () => applyDeskAction(draft, deskActor, "addVariant", {
+      name: "Muffler", size: "standard", unit: "piece",
+    }),
+    { status: 409, code: "CAPACITY_EXCEEDED" },
+  );
+  assert.deepEqual(draft, before);
+});
+
+test("markPacked changes a Reserved ticket to Ready and keeps stock unchanged", () => {
+  const { draft, ticket } = reservedTicket();
+  const expected = structuredClone(draft);
+  expected.tickets[0].status = "Ready";
+
+  const result = applyDeskAction(draft, deskActor, "markPacked", { ticketId: ticket.id });
+
+  assert.deepEqual(result, { ticketId: ticket.id });
+  assert.deepEqual(draft, expected);
+});
+
+for (const [status, makeFixture] of [["Waiting", waitingTicket], ["Ready", readyTicket]]) {
+  test(`markPacked rejects a ${status} ticket without changing the draft`, () => {
+    const { draft, ticket } = makeFixture();
+    const before = structuredClone(draft);
+
+    assert.throws(
+      () => applyDeskAction(draft, deskActor, "markPacked", { ticketId: ticket.id }),
+      { status: 409, code: "INVALID_TRANSITION" },
+    );
+    assert.deepEqual(draft, before);
+  });
+}
+
+test("markPacked rejects invalid or unknown ticket IDs without changing the draft", () => {
+  for (const payload of [undefined, {}, { ticketId: " " }, { ticketId: 1 }, { ticketId: "RQ-999" }]) {
+    const { draft } = reservedTicket();
+    const before = structuredClone(draft);
+
+    assert.throws(
+      () => applyDeskAction(draft, deskActor, "markPacked", payload),
+      { status: 400, code: "INVALID_INPUT" },
+    );
+    assert.deepEqual(draft, before);
+  }
+});
+
+test("recordDelivery moves the full Ready kit into delivered stock once", () => {
+  const { draft, ticket } = readyTicket();
+  // Hold both blankets to exercise a line with more than one unit.
+  ticket.lines.find((line) => line.variantId === "blanket").qty = 2;
+  draft.stock.blanket.available -= 1;
+  const payload = { ticketId: ticket.id };
+  const expected = structuredClone(draft);
+  expected.tickets[0].status = "Delivered";
+  expected.stock.blanket.delivered = 2;
+  expected.stock.socks.delivered = 1;
+  expected.stock["sweater-child-m"].delivered = 1;
+
+  assert.deepEqual(applyDeskAction(draft, deskActor, "recordDelivery", payload), payload);
+  assert.deepEqual(draft, expected);
+  for (const [variantId, { received, available, delivered }] of Object.entries(draft.stock)) {
+    assert.equal(received, available + delivered, variantId);
+  }
+
+  assert.throws(
+    () => applyDeskAction(draft, deskActor, "recordDelivery", payload),
+    { status: 409, code: "INVALID_TRANSITION" },
+  );
+  assert.deepEqual(draft, expected);
+});
+
+test("recordDelivery rejects Waiting, Reserved, and Cancelled tickets without changing the draft", () => {
+  const cancelled = waitingTicket();
+  cancelled.ticket.status = "Cancelled";
+  for (const { draft, ticket } of [waitingTicket(), reservedTicket(), cancelled]) {
+    const before = structuredClone(draft);
+
+    assert.throws(
+      () => applyDeskAction(draft, deskActor, "recordDelivery", { ticketId: ticket.id }),
+      { status: 409, code: "INVALID_TRANSITION" },
+    );
+    assert.deepEqual(draft, before);
+  }
+});
+
+test("recordDelivery rejects an unknown ticket ID without changing the draft", () => {
+  const { draft } = readyTicket();
+  const before = structuredClone(draft);
+
+  assert.throws(
+    () => applyDeskAction(draft, deskActor, "recordDelivery", { ticketId: "RQ-999" }),
+    { status: 400, code: "INVALID_INPUT" },
+  );
+  assert.deepEqual(draft, before);
+});
+
+test("recordDelivery leaves the full draft unchanged if a later stock line is missing", () => {
+  const { draft, ticket } = readyTicket();
+  delete draft.stock["sweater-child-m"];
+  const before = structuredClone(draft);
+
+  assert.throws(
+    () => applyDeskAction(draft, deskActor, "recordDelivery", { ticketId: ticket.id }),
+    { status: 409, code: "INVALID_TRANSITION" },
+  );
+  assert.deepEqual(draft, before);
+});
+
+test("cancelTicket closes a Waiting ticket without changing stock", () => {
+  const { draft, ticket } = waitingTicket();
+  const expected = structuredClone(draft);
+  expected.tickets[0].status = "Cancelled";
+  const payload = { ticketId: ticket.id };
+
+  assert.deepEqual(applyDeskAction(draft, deskActor, "cancelTicket", payload), payload);
+  assert.deepEqual(draft, expected);
+});
+
+for (const [status, makeFixture] of [["Reserved", reservedTicket], ["Ready", readyTicket]]) {
+  test(`cancelTicket returns the full ${status} kit to available stock once`, () => {
+    const { draft, ticket } = makeFixture();
+    // Hold both blankets to exercise a line with more than one unit.
+    ticket.lines.find((line) => line.variantId === "blanket").qty = 2;
+    draft.stock.blanket.available -= 1;
+    const expected = structuredClone(draft);
+    expected.tickets[0].status = "Cancelled";
+    expected.stock.blanket.available = 2;
+    expected.stock.socks.available = 1;
+    expected.stock["sweater-child-m"].available = 1;
+    const payload = { ticketId: ticket.id, returnCounted: true };
+
+    assert.deepEqual(applyDeskAction(draft, deskActor, "cancelTicket", payload), { ticketId: ticket.id });
+    assert.deepEqual(draft, expected);
+    for (const [variantId, { received, available, delivered }] of Object.entries(draft.stock)) {
+      assert.equal(received, available + delivered, variantId);
+    }
+
+    assert.throws(
+      () => applyDeskAction(draft, deskActor, "cancelTicket", payload),
+      { status: 409, code: "INVALID_TRANSITION" },
+    );
+    assert.deepEqual(draft, expected);
+  });
+
+  test(`cancelTicket requires explicit return confirmation for a ${status} kit`, () => {
+    const { draft, ticket } = makeFixture();
+    const before = structuredClone(draft);
+    for (const payload of [{ ticketId: ticket.id }, { ticketId: ticket.id, returnCounted: false },
+      { ticketId: ticket.id, returnCounted: "true" }]) {
+      assert.throws(
+        () => applyDeskAction(draft, deskActor, "cancelTicket", payload),
+        { status: 409, code: "INVALID_TRANSITION" },
+      );
+      assert.deepEqual(draft, before);
+    }
+  });
+}
+
+test("cancelTicket rejects a Delivered ticket without changing the draft", () => {
+  const { draft, ticket } = readyTicket();
+  applyDeskAction(draft, deskActor, "recordDelivery", { ticketId: ticket.id });
+  const before = structuredClone(draft);
+
+  assert.throws(
+    () => applyDeskAction(draft, deskActor, "cancelTicket", { ticketId: ticket.id, returnCounted: true }),
+    { status: 409, code: "INVALID_TRANSITION" },
+  );
+  assert.deepEqual(draft, before);
+});
+
+test("cancelTicket leaves the full draft unchanged if a later stock line is missing", () => {
+  const { draft, ticket } = readyTicket();
+  delete draft.stock["sweater-child-m"];
+  const before = structuredClone(draft);
+
+  assert.throws(
+    () => applyDeskAction(draft, deskActor, "cancelTicket", { ticketId: ticket.id, returnCounted: true }),
+    { status: 409, code: "INVALID_TRANSITION" },
   );
   assert.deepEqual(draft, before);
 });
