@@ -58,27 +58,47 @@ function markPacked(drive, payload) {
   return { ticketId: ticket.id };
 }
 
+function addKitToStock(drive, ticket, countField, errorMessage) {
+  const updatedCounts = new Map();
+  for (const { variantId, qty } of ticket.lines) {
+    const stock = Object.hasOwn(drive.stock, variantId) ? drive.stock[variantId] : undefined;
+    const current = updatedCounts.get(stock) ?? stock?.[countField];
+    if (!Number.isSafeInteger(current) || current < 0 || !Number.isSafeInteger(qty) || qty <= 0 ||
+        !Number.isSafeInteger(current + qty)) {
+      throw new ApiError(409, "INVALID_TRANSITION", errorMessage);
+    }
+    updatedCounts.set(stock, current + qty);
+  }
+
+  for (const [stock, count] of updatedCounts) {
+    stock[countField] = count;
+  }
+}
+
 function recordDelivery(drive, payload) {
   const ticket = findTicket(drive, payload);
   if (ticket.status !== "Ready") {
     throw new ApiError(409, "INVALID_TRANSITION", "Only Ready tickets can be delivered.");
   }
 
-  const deliveredCounts = new Map();
-  for (const { variantId, qty } of ticket.lines) {
-    const stock = Object.hasOwn(drive.stock, variantId) ? drive.stock[variantId] : undefined;
-    const current = deliveredCounts.get(stock) ?? stock?.delivered;
-    if (!Number.isSafeInteger(current) || current < 0 || !Number.isSafeInteger(qty) || qty <= 0 ||
-        !Number.isSafeInteger(current + qty)) {
-      throw new ApiError(409, "INVALID_TRANSITION", "The kit's stock counts prevent delivery.");
+  addKitToStock(drive, ticket, "delivered", "The kit's stock counts prevent delivery.");
+  ticket.status = "Delivered";
+  return { ticketId: ticket.id };
+}
+
+function cancelTicket(drive, payload) {
+  const ticket = findTicket(drive, payload);
+  if (ticket.status !== "Waiting") {
+    if (ticket.status !== "Reserved" && ticket.status !== "Ready") {
+      throw new ApiError(409, "INVALID_TRANSITION", "Only Waiting, Reserved, or Ready tickets can be cancelled.");
     }
-    deliveredCounts.set(stock, current + qty);
+    if (payload.returnCounted !== true) {
+      throw new ApiError(409, "INVALID_TRANSITION", "Confirm that the full kit was counted back before cancelling.");
+    }
+    addKitToStock(drive, ticket, "available", "The kit's stock counts prevent a return.");
   }
 
-  for (const [stock, delivered] of deliveredCounts) {
-    stock.delivered = delivered;
-  }
-  ticket.status = "Delivered";
+  ticket.status = "Cancelled";
   return { ticketId: ticket.id };
 }
 
@@ -93,6 +113,9 @@ export function applyDeskAction(drive, actor, type, payload) {
   }
   if (type === "recordDelivery") {
     return recordDelivery(drive, payload);
+  }
+  if (type === "cancelTicket") {
+    return cancelTicket(drive, payload);
   }
   if (type !== "confirmIntake") {
     throw unfinished("NGO desk actions");

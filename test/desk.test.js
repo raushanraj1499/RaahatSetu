@@ -301,3 +301,77 @@ test("recordDelivery leaves the full draft unchanged if a later stock line is mi
   );
   assert.deepEqual(draft, before);
 });
+
+test("cancelTicket closes a Waiting ticket without changing stock", () => {
+  const { draft, ticket } = waitingTicket();
+  const expected = structuredClone(draft);
+  expected.tickets[0].status = "Cancelled";
+  const payload = { ticketId: ticket.id };
+
+  assert.deepEqual(applyDeskAction(draft, deskActor, "cancelTicket", payload), payload);
+  assert.deepEqual(draft, expected);
+});
+
+for (const [status, makeFixture] of [["Reserved", reservedTicket], ["Ready", readyTicket]]) {
+  test(`cancelTicket returns the full ${status} kit to available stock once`, () => {
+    const { draft, ticket } = makeFixture();
+    // Hold both blankets to exercise a line with more than one unit.
+    ticket.lines.find((line) => line.variantId === "blanket").qty = 2;
+    draft.stock.blanket.available -= 1;
+    const expected = structuredClone(draft);
+    expected.tickets[0].status = "Cancelled";
+    expected.stock.blanket.available = 2;
+    expected.stock.socks.available = 1;
+    expected.stock["sweater-child-m"].available = 1;
+    const payload = { ticketId: ticket.id, returnCounted: true };
+
+    assert.deepEqual(applyDeskAction(draft, deskActor, "cancelTicket", payload), { ticketId: ticket.id });
+    assert.deepEqual(draft, expected);
+    for (const [variantId, { received, available, delivered }] of Object.entries(draft.stock)) {
+      assert.equal(received, available + delivered, variantId);
+    }
+
+    assert.throws(
+      () => applyDeskAction(draft, deskActor, "cancelTicket", payload),
+      { status: 409, code: "INVALID_TRANSITION" },
+    );
+    assert.deepEqual(draft, expected);
+  });
+
+  test(`cancelTicket requires explicit return confirmation for a ${status} kit`, () => {
+    const { draft, ticket } = makeFixture();
+    const before = structuredClone(draft);
+    for (const payload of [{ ticketId: ticket.id }, { ticketId: ticket.id, returnCounted: false },
+      { ticketId: ticket.id, returnCounted: "true" }]) {
+      assert.throws(
+        () => applyDeskAction(draft, deskActor, "cancelTicket", payload),
+        { status: 409, code: "INVALID_TRANSITION" },
+      );
+      assert.deepEqual(draft, before);
+    }
+  });
+}
+
+test("cancelTicket rejects a Delivered ticket without changing the draft", () => {
+  const { draft, ticket } = readyTicket();
+  applyDeskAction(draft, deskActor, "recordDelivery", { ticketId: ticket.id });
+  const before = structuredClone(draft);
+
+  assert.throws(
+    () => applyDeskAction(draft, deskActor, "cancelTicket", { ticketId: ticket.id, returnCounted: true }),
+    { status: 409, code: "INVALID_TRANSITION" },
+  );
+  assert.deepEqual(draft, before);
+});
+
+test("cancelTicket leaves the full draft unchanged if a later stock line is missing", () => {
+  const { draft, ticket } = readyTicket();
+  delete draft.stock["sweater-child-m"];
+  const before = structuredClone(draft);
+
+  assert.throws(
+    () => applyDeskAction(draft, deskActor, "cancelTicket", { ticketId: ticket.id, returnCounted: true }),
+    { status: 409, code: "INVALID_TRANSITION" },
+  );
+  assert.deepEqual(draft, before);
+});
