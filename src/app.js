@@ -22,6 +22,12 @@ function applyAction(draft, command) {
 export function createApp(services = platform) {
   const app = express();
   app.disable("x-powered-by");
+  app.use((_req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    next();
+  });
   app.get("/health", (_req, res) => res.json({ service: "raahatsetu", status: "up" }));
   app.get("/needs", async (_req, res) => {
     const drive = await services.readPublicDrive();
@@ -65,6 +71,7 @@ export function createApp(services = platform) {
     if (err.type === "entity.parse.failed" || err.type === "entity.too.large") {
       return res.status(err.status).json({ error: { code: "INVALID_INPUT", message: "Invalid JSON body or body size." } });
     }
+    console.error("Unhandled request error:", err?.name || "Error", err?.message || "");
     res.status(500).json({ error: { code: "INTERNAL", message: "The request could not be completed." } });
   });
   return app;
