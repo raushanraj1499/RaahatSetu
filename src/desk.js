@@ -35,11 +35,32 @@ function addVariant(drive, payload) {
   return { variantId };
 }
 
+function markPacked(drive, payload) {
+  const { ticketId } = payload ?? {};
+  if (typeof ticketId !== "string" || !ticketId.trim()) {
+    throw new ApiError(400, "INVALID_INPUT", "Supply a ticket ID.");
+  }
+
+  const ticket = drive.tickets.find((entry) => entry.id === ticketId);
+  if (!ticket) {
+    throw new ApiError(400, "INVALID_INPUT", "Choose a known ticket.");
+  }
+  if (ticket.status !== "Reserved") {
+    throw new ApiError(409, "INVALID_TRANSITION", "Only Reserved tickets can be marked packed.");
+  }
+
+  ticket.status = "Ready";
+  return { ticketId };
+}
+
 // Owner 3. Validate and apply one desk action to the draft.
 // Return the changed ticketId or variantId for the operation receipt.
 export function applyDeskAction(drive, actor, type, payload) {
   if (type === "addVariant") {
     return addVariant(drive, payload);
+  }
+  if (type === "markPacked") {
+    return markPacked(drive, payload);
   }
   if (type !== "confirmIntake") {
     throw unfinished("NGO desk actions");

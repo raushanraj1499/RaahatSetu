@@ -202,3 +202,40 @@ test("addVariant allows the last catalog slot and rejects additions at capacity"
   );
   assert.deepEqual(draft, before);
 });
+
+test("markPacked changes a Reserved ticket to Ready and keeps stock unchanged", () => {
+  const { draft, ticket } = reservedTicket();
+  const expected = structuredClone(draft);
+  expected.tickets[0].status = "Ready";
+
+  const result = applyDeskAction(draft, deskActor, "markPacked", { ticketId: ticket.id });
+
+  assert.deepEqual(result, { ticketId: ticket.id });
+  assert.deepEqual(draft, expected);
+});
+
+for (const [status, makeFixture] of [["Waiting", waitingTicket], ["Ready", readyTicket]]) {
+  test(`markPacked rejects a ${status} ticket without changing the draft`, () => {
+    const { draft, ticket } = makeFixture();
+    const before = structuredClone(draft);
+
+    assert.throws(
+      () => applyDeskAction(draft, deskActor, "markPacked", { ticketId: ticket.id }),
+      { status: 409, code: "INVALID_TRANSITION" },
+    );
+    assert.deepEqual(draft, before);
+  });
+}
+
+test("markPacked rejects invalid or unknown ticket IDs without changing the draft", () => {
+  for (const payload of [undefined, {}, { ticketId: " " }, { ticketId: 1 }, { ticketId: "RQ-999" }]) {
+    const { draft } = reservedTicket();
+    const before = structuredClone(draft);
+
+    assert.throws(
+      () => applyDeskAction(draft, deskActor, "markPacked", payload),
+      { status: 400, code: "INVALID_INPUT" },
+    );
+    assert.deepEqual(draft, before);
+  }
+});
