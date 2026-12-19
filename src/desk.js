@@ -105,6 +105,12 @@ function cancelTicket(drive, payload) {
 // Owner 3. Validate and apply one desk action to the draft.
 // Return the changed ticketId or variantId for the operation receipt.
 export function applyDeskAction(drive, actor, type, payload) {
+  if (!actor || typeof actor.id !== "string" || actor.id.length === 0) {
+    throw new ApiError(401, "UNAUTHORIZED", "Enter a valid operator pass.");
+  }
+  if (actor.role !== "desk") {
+    throw new ApiError(403, "FORBIDDEN", "Only NGO desk operators can perform this action.");
+  }
   if (type === "addVariant") {
     return addVariant(drive, payload);
   }
