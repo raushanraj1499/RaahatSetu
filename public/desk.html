@@ -5,10 +5,216 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>NGO desk · RaahatSetu</title>
   <link rel="stylesheet" href="/style.css">
+  <style>
+    main { max-width: 64rem; margin: 0 auto 3rem; padding: 1.5rem 1rem; }
+    .home-link { font-weight: 600; }
+    h1 { margin: 1rem 0 0.35rem; }
+    h2 { font-size: 1.35rem; margin: 0 0 0.75rem; }
+    h3 { font-size: 1.05rem; margin: 0; }
+    .meta { color: #4e5f62; font-size: 0.9rem; margin: 0; }
+    section { margin-top: 1.75rem; }
+    .table-wrap, .ticket {
+      background: #fff;
+      border: 1px solid #d9ded9;
+      border-radius: 0.75rem;
+    }
+    .table-wrap { overflow-x: auto; }
+    .table-wrap:focus-visible { outline: 2px solid #225e58; outline-offset: 3px; }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-size: 0.9rem; }
+    .stock-table { min-width: 31rem; }
+    th, td { padding: 0.55rem 0.65rem; overflow-wrap: anywhere; }
+    thead { background: #f1f7f5; }
+    tbody tr { border-top: 1px solid #d9ded9; }
+    .number { text-align: right; font-variant-numeric: tabular-nums; }
+    .tickets {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: start;
+      gap: 0.75rem;
+    }
+    .ticket { padding: 0.85rem; min-width: 0; }
+    .ticket-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.5rem; }
+    .ticket-header > div { min-width: 0; overflow-wrap: anywhere; }
+    .ticket[data-status="Reserved"], .ticket[data-status="Ready"] { border-color: #78a59b; }
+    .status {
+      padding: 0.15rem 0.55rem;
+      border-radius: 1rem;
+      background: #eceee9;
+      color: #39484b;
+      font-size: 0.8rem;
+      font-weight: 650;
+    }
+    [data-status="Waiting"] .status { background: #f3e9cf; color: #63460d; }
+    [data-status="Reserved"] .status { background: #d9ebe5; color: #194742; }
+    [data-status="Ready"] .status { background: #225e58; color: #fff; }
+    [data-status="Delivered"] .status { background: #e3ece9; }
+    caption { text-align: left; font-weight: 600; padding: 0.7rem 0 0.35rem; }
+    .ticket th, .ticket td { padding: 0.35rem 0.4rem; }
+    @media (max-width: 42rem) {
+      .tickets { grid-template-columns: minmax(0, 1fr); }
+    }
+  </style>
 </head>
-<body><main>
-  <a href="/">RaahatSetu starter</a>
-  <h1>NGO desk</h1>
-  <p>Intake, packing lists and handoffs will appear here when the desk workflow is connected.</p>
-</main></body>
+<body>
+  <main>
+    <header>
+      <a class="home-link" href="/">&larr; RaahatSetu</a>
+      <h1>NGO desk</h1>
+      <p class="meta">Sample data for the winter drive</p>
+    </header>
+
+    <section aria-labelledby="stock-heading">
+      <h2 id="stock-heading">Stock</h2>
+      <div class="table-wrap" role="region" aria-label="Stock by item variant" tabindex="0">
+        <table class="stock-table" aria-describedby="stock-note">
+          <thead>
+            <tr>
+              <th scope="col">Item</th>
+              <th scope="col">Size</th>
+              <th scope="col">Unit</th>
+              <th scope="col" class="number">Received</th>
+              <th scope="col" class="number">Available</th>
+              <th scope="col" class="number">Held</th>
+              <th scope="col" class="number">Delivered</th>
+            </tr>
+          </thead>
+          <tbody id="stock-rows"></tbody>
+        </table>
+      </div>
+      <p id="stock-note" class="meta">Held stock is set aside for Reserved and Ready kits.</p>
+    </section>
+
+    <section aria-labelledby="tickets-heading">
+      <h2 id="tickets-heading">Tickets</h2>
+      <div id="tickets" class="tickets"></div>
+    </section>
+  </main>
+
+  <template id="ticket-template">
+    <article class="ticket">
+      <header class="ticket-header">
+        <div>
+          <h3></h3>
+          <p class="meta"></p>
+        </div>
+        <span class="status"></span>
+      </header>
+      <table>
+        <caption></caption>
+        <thead>
+          <tr>
+            <th scope="col">Item</th>
+            <th scope="col">Size</th>
+            <th scope="col">Unit</th>
+            <th scope="col" class="number">Quantity</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </article>
+  </template>
+
+  <script type="module">
+    // Fictional snapshot using the desk GET /work response shape.
+    const sampleWork = {
+      role: "desk",
+      catalog: [
+        { id: "blanket", name: "Blanket", size: "standard", unit: "piece" },
+        { id: "shawl", name: "Shawl", size: "standard", unit: "piece" },
+        { id: "sweater-child-m", name: "Sweater", size: "child-M", unit: "piece" },
+        { id: "sweater-adult-m", name: "Sweater", size: "adult-M", unit: "piece" },
+        { id: "jacket-adult-m", name: "Jacket", size: "adult-M", unit: "piece" },
+        { id: "socks", name: "Socks", size: "standard", unit: "pair" },
+        { id: "gloves", name: "Gloves", size: "standard", unit: "pair" },
+      ],
+      meetingPoints: [{ id: "east", label: "East gate" }, { id: "west", label: "West gate" }],
+      stock: {
+        blanket: { received: 4, available: 2, delivered: 1 },
+        shawl: { received: 2, available: 1, delivered: 1 },
+        "sweater-child-m": { received: 1, available: 0, delivered: 0 },
+        "sweater-adult-m": { received: 2, available: 1, delivered: 0 },
+        "jacket-adult-m": { received: 0, available: 0, delivered: 0 },
+        socks: { received: 4, available: 1, delivered: 0 },
+        gloves: { received: 0, available: 0, delivered: 0 },
+      },
+      tickets: [
+        {
+          id: "RQ-001", sequence: 1, mediatorId: "mediator-east", pointId: "east", status: "Reserved",
+          lines: [{ variantId: "blanket", qty: 1 }, { variantId: "socks", qty: 1 }, { variantId: "sweater-child-m", qty: 1 }],
+        },
+        {
+          id: "RQ-002", sequence: 2, mediatorId: "mediator-west", pointId: "west", status: "Waiting",
+          lines: [{ variantId: "shawl", qty: 1 }, { variantId: "sweater-child-m", qty: 1 }],
+        },
+        {
+          id: "RQ-003", sequence: 3, mediatorId: "mediator-west", pointId: "west", status: "Ready",
+          lines: [{ variantId: "sweater-adult-m", qty: 1 }, { variantId: "socks", qty: 2 }],
+        },
+        {
+          id: "RQ-004", sequence: 4, mediatorId: "mediator-east", pointId: "east", status: "Delivered",
+          lines: [{ variantId: "blanket", qty: 1 }, { variantId: "shawl", qty: 1 }],
+        },
+        {
+          id: "RQ-005", sequence: 5, mediatorId: "mediator-east", pointId: "east", status: "Cancelled",
+          lines: [{ variantId: "jacket-adult-m", qty: 1 }, { variantId: "gloves", qty: 1 }],
+        },
+      ],
+    };
+
+    function appendVariantRow(body, { name, size, unit }, quantities) {
+      const row = body.insertRow();
+      const item = document.createElement("th");
+      item.scope = "row";
+      item.textContent = name;
+      row.append(item);
+      row.insertCell().textContent = size;
+      row.insertCell().textContent = unit;
+      for (const quantity of quantities) {
+        const cell = row.insertCell();
+        cell.className = "number";
+        cell.textContent = quantity;
+      }
+    }
+
+    function renderDesk({ catalog, stock, meetingPoints, tickets }) {
+      const byVariant = new Map(catalog.map((variant) => [variant.id, variant]));
+      const byPoint = new Map(meetingPoints.map((point) => [point.id, point.label]));
+      const held = new Map();
+      const ticketList = document.querySelector("#tickets");
+      const template = document.querySelector("#ticket-template");
+      const ticketCards = document.createDocumentFragment();
+
+      for (const ticket of tickets) {
+        const holdsStock = ticket.status === "Reserved" || ticket.status === "Ready";
+        const card = template.content.firstElementChild.cloneNode(true);
+        card.dataset.status = ticket.status;
+        card.querySelector("h3").textContent = ticket.id;
+        card.querySelector(".meta").textContent = byPoint.get(ticket.pointId) ?? ticket.pointId;
+        card.querySelector(".status").textContent = ticket.status;
+        const listTitle = ticket.status === "Delivered" ? "Delivered items" : "Requested items";
+        card.querySelector("caption").textContent = holdsStock ? "Packing list" : listTitle;
+
+        const lines = card.querySelector("tbody");
+        for (const { variantId, qty } of ticket.lines) {
+          const variant = byVariant.get(variantId) ?? { name: variantId, size: "—", unit: "—" };
+          appendVariantRow(lines, variant, [qty]);
+          if (holdsStock) {
+            held.set(variantId, (held.get(variantId) ?? 0) + qty);
+          }
+        }
+        ticketCards.append(card);
+      }
+      ticketList.replaceChildren(ticketCards);
+
+      const stockRows = document.querySelector("#stock-rows");
+      stockRows.replaceChildren();
+      for (const variant of catalog) {
+        const { received, available, delivered } = stock[variant.id];
+        appendVariantRow(stockRows, variant, [received, available, held.get(variant.id) ?? 0, delivered]);
+      }
+    }
+
+    renderDesk(sampleWork);
+  </script>
+</body>
 </html>
