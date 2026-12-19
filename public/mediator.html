@@ -5,10 +5,611 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Mediator · RaahatSetu</title>
   <link rel="stylesheet" href="/style.css">
+  <style>
+    main { max-width: 46rem; margin: 1.5rem auto 4rem; padding: 1rem; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 1.1rem; }
+    .topbar a { font-weight: 600; text-decoration: none; }
+    .topbar a:hover { text-decoration: underline; }
+    h1 { font-size: clamp(1.75rem, 4.5vw, 2.3rem); margin: 0 0 0.4rem; }
+    .lead { color: #45565a; margin: 0 0 1.25rem; }
+    .card {
+      background: #ffffff;
+      border: 1px solid #d9ded9;
+      border-radius: 12px;
+      padding: 1rem 1.1rem;
+      margin-bottom: 1rem;
+    }
+    .card h2 { font-size: 1.05rem; margin: 0 0 0.45rem; }
+    .card-accent { border-color: #225e58; background: #f1f7f5; }
+    .card-muted { background: #f6f5f0; }
+    .card-error { border-color: #a43b2f; background: #fdf3f2; color: #6e2018; }
+    .card-warn { border-color: #9b6b16; background: #fcf7eb; color: #5c3e08; }
+    .meta { color: #4e5f62; font-size: 0.92rem; margin: 0.25rem 0 0; }
+    label { display: block; font-size: 0.92rem; font-weight: 600; margin-bottom: 0.3rem; }
+    input, select {
+      font: inherit;
+      color: #243437;
+      background: #faf9f5;
+      border: 1px solid #bcc5be;
+      border-radius: 8px;
+      padding: 0.55rem 0.65rem;
+      min-height: 2.65rem;
+      box-sizing: border-box;
+      width: 100%;
+    }
+    button {
+      font: inherit;
+      font-size: 0.95rem;
+      font-weight: 600;
+      color: #225e58;
+      background: #ffffff;
+      border: 1px solid #225e58;
+      border-radius: 8px;
+      padding: 0.5rem 0.9rem;
+      min-height: 2.65rem;
+      cursor: pointer;
+    }
+    button:hover { background: #f1f7f5; }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary { background: #225e58; color: #ffffff; }
+    .btn-primary:hover { background: #1a4b46; }
+    .btn-quiet { border-color: #bcc5be; color: #45565a; }
+    .btn-quiet:hover { background: #f3f4ef; }
+    .row { display: flex; flex-wrap: wrap; gap: 0.65rem; align-items: flex-end; }
+    .row > .grow { flex: 1 1 13rem; }
+    .line-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 5.2rem auto;
+      gap: 0.55rem;
+      align-items: center;
+      margin-bottom: 0.55rem;
+    }
+    @media (max-width: 520px) {
+      .line-row { grid-template-columns: minmax(0, 1fr) 4.6rem; }
+      .line-row button { grid-column: 1 / -1; width: 100%; }
+    }
+    .actions-bar { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.85rem; }
+    .pill {
+      display: inline-block;
+      border-radius: 999px;
+      padding: 0.18rem 0.65rem;
+      font-size: 0.82rem;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .pill-ready { background: #225e58; color: #ffffff; }
+    .pill-reserved { background: #d9ebe5; color: #194742; }
+    .pill-waiting { background: #f3e9cf; color: #63460d; }
+    .pill-delivered { background: #e3ece9; color: #243437; }
+    .pill-cancelled { background: #eceee9; color: #5b686a; }
+    .ticket-card {
+      border: 1px solid #d9ded9;
+      border-radius: 10px;
+      padding: 0.85rem 1rem;
+      margin-top: 0.75rem;
+      background: #ffffff;
+    }
+    .ticket-card.is-ready { border-color: #225e58; background: #f1f7f5; }
+    .ticket-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem; }
+    .ticket-id { font-size: 1.05rem; font-weight: 700; }
+    .ticket-lines { margin: 0.55rem 0 0; padding-left: 1.15rem; }
+    .ticket-lines li { margin: 0.25rem 0; }
+    [hidden] { display: none !important; }
+  </style>
 </head>
-<body><main>
-  <a href="/">RaahatSetu starter</a>
-  <h1>Mediator</h1>
-  <p>Household registration and kit status will appear here when the mediator workflow is connected.</p>
-</main></body>
+<body>
+  <main>
+    <div class="topbar">
+      <a href="/">&larr; RaahatSetu</a>
+      <div style="display: flex; gap: 0.5rem;">
+        <button id="refresh-btn" type="button" hidden>Refresh</button>
+        <button id="signout-btn" type="button" class="btn-quiet" hidden>Switch pass</button>
+      </div>
+    </div>
+
+    <h1>Mediator requests</h1>
+    <p class="lead">Register one household's exact winter needs at a meeting point and track when kits are packed and ready.</p>
+
+    <section id="auth-card" class="card" aria-label="Operator sign-in">
+      <h2>Operator pass</h2>
+      <p class="meta" style="margin-bottom: 0.75rem;">Enter your private mediator pass. Passes stay in this browser tab only.</p>
+      <form id="auth-form" class="row">
+        <div class="grow">
+          <label for="pass-input">Mediator pass</label>
+          <input id="pass-input" type="password" autocomplete="off" required placeholder="Paste your operator pass">
+        </div>
+        <button id="signin-btn" type="submit" class="btn-primary">Sign in</button>
+      </form>
+    </section>
+
+    <section id="banner-card" class="card" aria-live="polite" hidden>
+      <p id="banner-text" style="margin: 0; font-weight: 600;"></p>
+      <p id="banner-sub" class="meta" hidden></p>
+    </section>
+
+    <section id="pending-card" class="card card-warn" aria-live="polite" hidden>
+      <p style="margin: 0; font-weight: 600;">An earlier submission did not confirm.</p>
+      <p id="pending-note" class="meta"></p>
+      <div class="actions-bar">
+        <button id="retry-pending-btn" type="button" class="btn-primary">Retry same request</button>
+        <button id="discard-pending-btn" type="button" class="btn-quiet">Discard</button>
+      </div>
+    </section>
+
+    <section id="form-card" class="card" aria-label="Register household request" hidden>
+      <h2>Register household</h2>
+      <p class="meta" style="margin-bottom: 0.85rem;">Submit one ticket per household (1 to 6 distinct winter items).</p>
+
+      <form id="request-form">
+        <div style="margin-bottom: 0.9rem;">
+          <label for="point-select">Meeting point</label>
+          <select id="point-select" required></select>
+        </div>
+
+        <label>Requested items</label>
+        <div id="lines-container"></div>
+
+        <div class="actions-bar">
+          <button id="add-line-btn" type="button">+ Add item</button>
+          <button id="submit-btn" type="submit" class="btn-primary">Submit household ticket</button>
+        </div>
+      </form>
+    </section>
+
+    <section id="tickets-card" class="card" aria-label="Your submitted tickets" hidden>
+      <div class="ticket-head">
+        <h2>Your household tickets</h2>
+        <span id="ticket-count" class="pill pill-delivered">0 tickets</span>
+      </div>
+      <p class="meta">Only tickets registered with your mediator pass appear here.</p>
+      <div id="tickets-list"></div>
+    </section>
+  </main>
+
+  <script>
+    const PASS_KEY = "raahatsetu.mediator.pass";
+    const PENDING_KEY = "raahatsetu.mediator.pendingOp";
+    const MAX_LINES = 6;
+
+    const authCard = document.getElementById("auth-card");
+    const authForm = document.getElementById("auth-form");
+    const passInput = document.getElementById("pass-input");
+    const signinBtn = document.getElementById("signin-btn");
+    const refreshBtn = document.getElementById("refresh-btn");
+    const signoutBtn = document.getElementById("signout-btn");
+    const bannerCard = document.getElementById("banner-card");
+    const bannerText = document.getElementById("banner-text");
+    const bannerSub = document.getElementById("banner-sub");
+    const pendingCard = document.getElementById("pending-card");
+    const pendingNote = document.getElementById("pending-note");
+    const retryPendingBtn = document.getElementById("retry-pending-btn");
+    const discardPendingBtn = document.getElementById("discard-pending-btn");
+    const formCard = document.getElementById("form-card");
+    const requestForm = document.getElementById("request-form");
+    const pointSelect = document.getElementById("point-select");
+    const linesContainer = document.getElementById("lines-container");
+    const addLineBtn = document.getElementById("add-line-btn");
+    const submitBtn = document.getElementById("submit-btn");
+    const ticketsCard = document.getElementById("tickets-card");
+    const ticketCount = document.getElementById("ticket-count");
+    const ticketsList = document.getElementById("tickets-list");
+
+    let workState = null;
+
+    function newOperationId() {
+      if (globalThis.crypto?.randomUUID) {
+        return "med-" + crypto.randomUUID().replace(/-/g, "").slice(0, 20);
+      }
+      return "med-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+    }
+
+    function getPass() {
+      return sessionStorage.getItem(PASS_KEY) || "";
+    }
+
+    function setPass(pass) {
+      if (pass) sessionStorage.setItem(PASS_KEY, pass);
+      else sessionStorage.removeItem(PASS_KEY);
+    }
+
+    function loadPendingOp() {
+      try {
+        const raw = sessionStorage.getItem(PENDING_KEY);
+        return raw ? JSON.parse(raw) : null;
+      } catch {
+        return null;
+      }
+    }
+
+    function savePendingOp(op) {
+      if (op) sessionStorage.setItem(PENDING_KEY, JSON.stringify(op));
+      else sessionStorage.removeItem(PENDING_KEY);
+    }
+
+    function showBanner(kind, title, sub = "") {
+      bannerCard.className = kind ? `card ${kind}` : "card";
+      bannerText.textContent = title;
+      if (sub) {
+        bannerSub.textContent = sub;
+        bannerSub.hidden = false;
+      } else {
+        bannerSub.textContent = "";
+        bannerSub.hidden = true;
+      }
+      bannerCard.hidden = false;
+    }
+
+    function hideBanner() {
+      bannerCard.hidden = true;
+    }
+
+    function formatVariant(v) {
+      return `${v.name} (${v.size}, ${v.unit})`;
+    }
+
+    function statusMeta(status) {
+      switch (status) {
+        case "Ready":
+          return { pill: "pill-ready", note: "Packed at NGO desk — notify household to come." };
+        case "Reserved":
+          return { pill: "pill-reserved", note: "Stock reserved — awaiting desk packing." };
+        case "Waiting":
+          return { pill: "pill-waiting", note: "Waiting for needed stock." };
+        case "Delivered":
+          return { pill: "pill-delivered", note: "Handed off to household." };
+        case "Cancelled":
+          return { pill: "pill-cancelled", note: "Cancelled." };
+        default:
+          return { pill: "pill-cancelled", note: status };
+      }
+    }
+
+    function updateLineButtons() {
+      const rows = linesContainer.querySelectorAll(".line-row");
+      const catalogCount = workState?.catalog?.length || 0;
+      addLineBtn.disabled = rows.length >= MAX_LINES || rows.length >= catalogCount;
+      for (const row of rows) {
+        const removeBtn = row.querySelector("button[data-remove]");
+        if (removeBtn) removeBtn.disabled = rows.length <= 1;
+      }
+    }
+
+    function addLineRow(variantId = "", qty = 1) {
+      const catalog = workState?.catalog || [];
+      if (!catalog.length) return;
+
+      const used = new Set(
+        [...linesContainer.querySelectorAll("select")].map((el) => el.value),
+      );
+      const chosenId = variantId && catalog.some((v) => v.id === variantId)
+        ? variantId
+        : (catalog.find((v) => !used.has(v.id)) || catalog[0]).id;
+
+      const row = document.createElement("div");
+      row.className = "line-row";
+
+      const select = document.createElement("select");
+      select.setAttribute("aria-label", "Winter item");
+      for (const variant of catalog) {
+        const opt = document.createElement("option");
+        opt.value = variant.id;
+        opt.textContent = formatVariant(variant);
+        select.append(opt);
+      }
+      select.value = chosenId;
+
+      const qtyInput = document.createElement("input");
+      qtyInput.type = "number";
+      qtyInput.min = "1";
+      qtyInput.step = "1";
+      qtyInput.required = true;
+      qtyInput.value = String(qty);
+      qtyInput.setAttribute("aria-label", "Quantity");
+
+      const removeBtn = document.createElement("button");
+      removeBtn.type = "button";
+      removeBtn.className = "btn-quiet";
+      removeBtn.dataset.remove = "1";
+      removeBtn.textContent = "Remove";
+      removeBtn.addEventListener("click", () => {
+        row.remove();
+        updateLineButtons();
+      });
+
+      row.append(select, qtyInput, removeBtn);
+      linesContainer.append(row);
+      updateLineButtons();
+    }
+
+    function resetFormLines(pending = null) {
+      const points = workState?.meetingPoints || [];
+      pointSelect.replaceChildren();
+      for (const point of points) {
+        const opt = document.createElement("option");
+        opt.value = point.id;
+        opt.textContent = point.label;
+        pointSelect.append(opt);
+      }
+      if (pending?.payload?.pointId && points.some((p) => p.id === pending.payload.pointId)) {
+        pointSelect.value = pending.payload.pointId;
+      }
+
+      linesContainer.replaceChildren();
+      const lines = Array.isArray(pending?.payload?.lines) && pending.payload.lines.length > 0
+        ? pending.payload.lines
+        : [null];
+      for (const line of lines) {
+        addLineRow(line?.variantId, line?.qty ?? 1);
+      }
+    }
+
+    function renderTickets() {
+      const tickets = [...(workState?.tickets || [])].sort((a, b) => b.sequence - a.sequence);
+      const byVariant = new Map((workState?.catalog || []).map((v) => [v.id, v]));
+      const byPoint = new Map((workState?.meetingPoints || []).map((p) => [p.id, p.label]));
+
+      ticketCount.textContent = `${tickets.length} ${tickets.length === 1 ? "ticket" : "tickets"}`;
+      ticketsList.replaceChildren();
+
+      if (tickets.length === 0) {
+        const empty = document.createElement("p");
+        empty.className = "meta";
+        empty.style.marginTop = "0.75rem";
+        empty.textContent = "No household requests submitted under this mediator pass yet.";
+        ticketsList.append(empty);
+        return;
+      }
+
+      for (const ticket of tickets) {
+        const card = document.createElement("article");
+        card.className = ticket.status === "Ready" ? "ticket-card is-ready" : "ticket-card";
+
+        const head = document.createElement("div");
+        head.className = "ticket-head";
+
+        const title = document.createElement("span");
+        title.className = "ticket-id";
+        title.textContent = `${ticket.id} · ${byPoint.get(ticket.pointId) || ticket.pointId}`;
+
+        const meta = statusMeta(ticket.status);
+        const pill = document.createElement("span");
+        pill.className = `pill ${meta.pill}`;
+        pill.textContent = ticket.status;
+        head.append(title, pill);
+
+        const note = document.createElement("p");
+        note.className = "meta";
+        note.textContent = meta.note;
+
+        const list = document.createElement("ul");
+        list.className = "ticket-lines";
+        for (const line of ticket.lines || []) {
+          const li = document.createElement("li");
+          const variant = byVariant.get(line.variantId);
+          li.textContent = variant
+            ? `${line.qty} × ${formatVariant(variant)}`
+            : `${line.qty} × ${line.variantId}`;
+          list.append(li);
+        }
+
+        card.append(head, note, list);
+        ticketsList.append(card);
+      }
+    }
+
+    function refreshPendingBanner() {
+      const pending = loadPendingOp();
+      if (pending && workState) {
+        pendingNote.textContent = `Preserving operation ID ${pending.operationId} so retrying will not duplicate the household ticket.`;
+        pendingCard.hidden = false;
+      } else {
+        pendingCard.hidden = true;
+      }
+    }
+
+    async function loadWork({ preserveForm = false } = {}) {
+      const pass = getPass();
+      if (!pass) {
+        workState = null;
+        authCard.hidden = false;
+        formCard.hidden = true;
+        ticketsCard.hidden = true;
+        pendingCard.hidden = true;
+        refreshBtn.hidden = true;
+        signoutBtn.hidden = true;
+        return false;
+      }
+
+      refreshBtn.disabled = true;
+      try {
+        const response = await fetch("/work", {
+          headers: { authorization: `Bearer ${pass}` },
+          cache: "no-store",
+        });
+        const body = await response.json().catch(() => null);
+        if (!response.ok) {
+          if (response.status === 401) {
+            setPass("");
+            workState = null;
+            authCard.hidden = false;
+            formCard.hidden = true;
+            ticketsCard.hidden = true;
+            refreshBtn.hidden = true;
+            signoutBtn.hidden = true;
+          }
+          showBanner("card-error", body?.error?.message || `Unable to load workspace (HTTP ${response.status}).`);
+          return false;
+        }
+
+        if (body.role !== "mediator") {
+          setPass("");
+          workState = null;
+          authCard.hidden = false;
+          formCard.hidden = true;
+          ticketsCard.hidden = true;
+          refreshBtn.hidden = true;
+          signoutBtn.hidden = true;
+          showBanner("card-error", "This pass belongs to the NGO desk. Enter a mediator pass on this screen.");
+          return false;
+        }
+
+        workState = body;
+        authCard.hidden = true;
+        formCard.hidden = false;
+        ticketsCard.hidden = false;
+        refreshBtn.hidden = false;
+        signoutBtn.hidden = false;
+        const pending = loadPendingOp();
+        if (!preserveForm) {
+          resetFormLines(pending);
+        }
+        renderTickets();
+        refreshPendingBanner();
+        return true;
+      } catch {
+        showBanner("card-error", "Could not reach the server. Check your connection and click Refresh.");
+        return false;
+      } finally {
+        refreshBtn.disabled = false;
+      }
+    }
+
+    function readFormPayload() {
+      const pointId = pointSelect.value;
+      const rows = [...linesContainer.querySelectorAll(".line-row")];
+      if (rows.length < 1 || rows.length > MAX_LINES) {
+        return { error: `Choose 1 to ${MAX_LINES} items for this household.` };
+      }
+      const seen = new Set();
+      const lines = [];
+      for (const row of rows) {
+        const variantId = row.querySelector("select").value;
+        const qty = Number(row.querySelector("input").value);
+        if (seen.has(variantId)) {
+          return { error: "Each item variant can appear only once per household ticket." };
+        }
+        if (!Number.isSafeInteger(qty) || qty <= 0) {
+          return { error: "Enter a positive whole number for each item quantity." };
+        }
+        seen.add(variantId);
+        lines.push({ variantId, qty });
+      }
+      return { payload: { pointId, lines } };
+    }
+
+    async function submitOperation(op) {
+      const pass = getPass();
+      if (!pass) {
+        showBanner("card-error", "Sign in with your mediator pass first.");
+        return;
+      }
+      submitBtn.disabled = true;
+      retryPendingBtn.disabled = true;
+      savePendingOp(op);
+
+      try {
+        const response = await fetch("/actions", {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${pass}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            operationId: op.operationId,
+            type: "registerRequest",
+            payload: op.payload,
+          }),
+        });
+        const body = await response.json().catch(() => null);
+        if (!response.ok) {
+          if (response.status === 400 || response.status === 409) {
+            savePendingOp(null);
+            refreshPendingBanner();
+          } else {
+            refreshPendingBanner();
+          }
+          showBanner("card-error", body?.error?.message || `Submission failed (HTTP ${response.status}).`);
+          return;
+        }
+
+        savePendingOp(null);
+        refreshPendingBanner();
+        const ticketId = body?.result?.ticketId || "registered";
+        showBanner(
+          "card-accent",
+          `Ticket ${ticketId} saved.`,
+          "Share this short reference with the household and check status below after NGO desk updates.",
+        );
+        await loadWork({ preserveForm: false });
+      } catch {
+        refreshPendingBanner();
+        showBanner(
+          "card-warn",
+          "Network error while confirming ticket.",
+          "Your operation ID is saved—use Retry same request to avoid duplicate tickets.",
+        );
+      } finally {
+        submitBtn.disabled = false;
+        retryPendingBtn.disabled = false;
+      }
+    }
+
+    authForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const pass = passInput.value.trim();
+      if (!pass) return;
+      signinBtn.disabled = true;
+      hideBanner();
+      setPass(pass);
+      passInput.value = "";
+      await loadWork({ preserveForm: false });
+      signinBtn.disabled = false;
+    });
+
+    signoutBtn.addEventListener("click", () => {
+      setPass("");
+      savePendingOp(null);
+      workState = null;
+      hideBanner();
+      loadWork();
+    });
+
+    refreshBtn.addEventListener("click", () => loadWork({ preserveForm: true }));
+    addLineBtn.addEventListener("click", () => addLineRow());
+
+    requestForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      hideBanner();
+      const parsed = readFormPayload();
+      if (parsed.error) {
+        showBanner("card-error", parsed.error);
+        return;
+      }
+      const existing = loadPendingOp();
+      const samePayload = existing && JSON.stringify(existing.payload) === JSON.stringify(parsed.payload);
+      const op = {
+        operationId: samePayload ? existing.operationId : newOperationId(),
+        payload: parsed.payload,
+      };
+      await submitOperation(op);
+    });
+
+    retryPendingBtn.addEventListener("click", async () => {
+      const pending = loadPendingOp();
+      if (!pending) return;
+      await submitOperation(pending);
+    });
+
+    discardPendingBtn.addEventListener("click", () => {
+      savePendingOp(null);
+      refreshPendingBanner();
+      resetFormLines(null);
+      hideBanner();
+    });
+
+    if (getPass()) {
+      loadWork({ preserveForm: false });
+    }
+  </script>
+</body>
 </html>
