@@ -139,6 +139,21 @@ export function buildPublicRelay(drive, extras = {}) {
       createdAt,
     }));
 
+  const massDrives = (drive.massDrives ?? []).map(
+    ({ id, location, sponsorNote, source, recipientsCount, totalUnits, lines, at }) => ({
+      id,
+      location,
+      sponsorNote,
+      source,
+      recipientsCount,
+      totalUnits,
+      lines: structuredClone(lines ?? []),
+      at,
+    }),
+  );
+  const massUnitsDelivered = massDrives.reduce((acc, c) => acc + (c.totalUnits ?? 0), 0);
+  const massRecipientsCount = massDrives.reduce((acc, c) => acc + (c.recipientsCount ?? 0), 0);
+
   return {
     version: drive.version ?? 0,
     updatedAt: drive.updatedAt ?? null,
@@ -152,8 +167,12 @@ export function buildPublicRelay(drive, extras = {}) {
       householdsCount: (drive.households ?? []).length,
       incomingPledgesCount: pledges.length,
       verifiedMediatorsCount: extras.verifiedMediatorsCount ?? 2,
+      massDrivesCount: massDrives.length,
+      massUnitsDelivered,
+      massRecipientsCount,
     },
     pledges,
+    massDrives: [...massDrives].reverse(),
     activity: [...(drive.activity ?? [])].slice(-15).reverse(),
   };
 }

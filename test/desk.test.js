@@ -501,6 +501,56 @@ test("deliverPartial hands off available items without blocking on missing items
   assert.equal(draft.stock["sweater-child-m"].delivered, 1);
 });
 
+test("recordMassDistribution handles funded bulk camp drives and unreserved stock without touching Reserved kits", () => {
+  const { draft, ticket } = reservedTicket();
+  // Hold invariant check: Reserved ticket holds blanket:1, socks:1, sweater-child-m:1.
+  // Available stock in createDemoDrive was blanket:2, socks:1, sweater-child-m:0 before reserve -> available now: blanket:1, socks:0.
+  assert.equal(ticket.status, "Reserved");
+  assert.equal(draft.stock.socks.available, 0);
+
+  // Attempting to use "available" mode for socks fails (cannot siphon Reserved family socks!).
+  assert.throws(
+    () => applyDeskAction(draft, deskActor, "recordMassDistribution", {
+      location: "Kashmere Gate Camp",
+      source: "available",
+      recipientsCount: 10,
+      lines: [{ variantId: "socks", qty: 1 }],
+    }),
+    { status: 409, code: "INVALID_TRANSITION" },
+  );
+
+  // 1. Funded bulk purchase bought with org grants distributes straight at camp (no handoffCode needed).
+  const funded = applyDeskAction(draft, deskActor, "recordMassDistribution", {
+    location: "Sarai Kale Khan Rain Basera",
+    sponsorNote: "Tata Winter Grant",
+    source: "funded_procurement",
+    recipientsCount: 40,
+    lines: [{ variantId: "blanket", qty: 30 }, { variantId: "socks", qty: 40 }],
+  });
+  assert.equal(funded.campId, "CMP-001");
+  assert.equal(funded.totalUnits, 70);
+  assert.equal(draft.stock.blanket.delivered, 30);
+  assert.equal(draft.stock.socks.delivered, 40);
+  assert.equal(draft.stock.socks.available, 0);
+
+  // 2. Unreserved available mode moves blanket available:1 -> delivered.
+  const fromAvail = applyDeskAction(draft, deskActor, "recordMassDistribution", {
+    location: "Anand Vihar Chowk",
+    source: "available",
+    recipientsCount: 1,
+    lines: [{ variantId: "blanket", qty: 1 }],
+  });
+  assert.equal(fromAvail.campId, "CMP-002");
+  assert.equal(draft.stock.blanket.available, 0);
+  assert.equal(draft.stock.blanket.delivered, 31);
+
+  const relay = buildPublicRelay(draft);
+  assert.equal(relay.stats.massDrivesCount, 2);
+  assert.equal(relay.stats.massUnitsDelivered, 71);
+  assert.equal(relay.stats.massRecipientsCount, 41);
+  assert.equal(ticket.status, "Reserved");
+});
+
 test("cancelTicket leaves the full draft unchanged if a later stock line is missing", () => {
   const { draft, ticket } = readyTicket();
   delete draft.stock["sweater-child-m"];
@@ -600,4 +650,54 @@ test("deliverPartial hands off available items without blocking on missing items
   assert.equal(draft.tickets[0].status, "Delivered");
   assert.equal(draft.tickets[0].lines.length, 3);
   assert.equal(draft.stock["sweater-child-m"].delivered, 1);
+});
+
+test("recordMassDistribution handles funded bulk camp drives and unreserved stock without touching Reserved kits", () => {
+  const { draft, ticket } = reservedTicket();
+  // Hold invariant check: Reserved ticket holds blanket:1, socks:1, sweater-child-m:1.
+  // Available stock in createDemoDrive was blanket:2, socks:1, sweater-child-m:0 before reserve -> available now: blanket:1, socks:0.
+  assert.equal(ticket.status, "Reserved");
+  assert.equal(draft.stock.socks.available, 0);
+
+  // Attempting to use "available" mode for socks fails (cannot siphon Reserved family socks!).
+  assert.throws(
+    () => applyDeskAction(draft, deskActor, "recordMassDistribution", {
+      location: "Kashmere Gate Camp",
+      source: "available",
+      recipientsCount: 10,
+      lines: [{ variantId: "socks", qty: 1 }],
+    }),
+    { status: 409, code: "INVALID_TRANSITION" },
+  );
+
+  // 1. Funded bulk purchase bought with org grants distributes straight at camp (no handoffCode needed).
+  const funded = applyDeskAction(draft, deskActor, "recordMassDistribution", {
+    location: "Sarai Kale Khan Rain Basera",
+    sponsorNote: "Tata Winter Grant",
+    source: "funded_procurement",
+    recipientsCount: 40,
+    lines: [{ variantId: "blanket", qty: 30 }, { variantId: "socks", qty: 40 }],
+  });
+  assert.equal(funded.campId, "CMP-001");
+  assert.equal(funded.totalUnits, 70);
+  assert.equal(draft.stock.blanket.delivered, 30);
+  assert.equal(draft.stock.socks.delivered, 40);
+  assert.equal(draft.stock.socks.available, 0);
+
+  // 2. Unreserved available mode moves blanket available:1 -> delivered.
+  const fromAvail = applyDeskAction(draft, deskActor, "recordMassDistribution", {
+    location: "Anand Vihar Chowk",
+    source: "available",
+    recipientsCount: 1,
+    lines: [{ variantId: "blanket", qty: 1 }],
+  });
+  assert.equal(fromAvail.campId, "CMP-002");
+  assert.equal(draft.stock.blanket.available, 0);
+  assert.equal(draft.stock.blanket.delivered, 31);
+
+  const relay = buildPublicRelay(draft);
+  assert.equal(relay.stats.massDrivesCount, 2);
+  assert.equal(relay.stats.massUnitsDelivered, 71);
+  assert.equal(relay.stats.massRecipientsCount, 41);
+  assert.equal(ticket.status, "Reserved");
 });

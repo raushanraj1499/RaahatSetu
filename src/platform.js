@@ -166,6 +166,7 @@ function extractDomainDrive(item) {
     tickets: item.tickets,
     households: Array.isArray(item.households) ? item.households : [],
     pledges: Array.isArray(item.pledges) ? item.pledges : [],
+    massDrives: Array.isArray(item.massDrives) ? item.massDrives : [],
     activity: Array.isArray(item.activity) ? item.activity : [],
   });
 }
@@ -230,6 +231,8 @@ function formatActivitySummary(draft, command, result) {
       return `NGO desk confirmed handoff of kit ${result?.ticketId || ""}`;
     case "deliverPartial":
       return `NGO desk handed off ${result?.deliveredLines?.length ?? 0} in-stock item(s) for ${result?.ticketId || ""}`;
+    case "recordMassDistribution":
+      return `NGO held mass camp drive ${result?.campId || ""} at ${result?.location || "shelter"} (${result?.totalUnits ?? 0} units for ~${result?.recipientsCount ?? 0} people)`;
     case "cancelTicket":
       return `NGO desk cancelled kit ${result?.ticketId || ""}`;
     case "addVariant":
@@ -655,6 +658,7 @@ export function createPlatform(options = {}) {
           tickets: drive.tickets,
           households: drive.households,
           pledges: drive.pledges,
+          massDrives: drive.massDrives,
           activity: [...drive.activity].slice(-20).reverse(),
           operators,
         };

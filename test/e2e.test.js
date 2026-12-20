@@ -614,4 +614,22 @@ test("partial item handoff resolves waiting deadlock and bulk batch intake + ple
   assertStockInvariant(deskFinal);
   assert.equal(deskFinal.tickets.find((x) => x.id === "RQ-001").status, "Reserved");
   assert.equal(deskFinal.tickets.find((x) => x.id === "RQ-002").status, "Reserved");
+
+  // Desk runs a CSR-funded walk-in Mass Camp Drive alongside the household tickets (no handoffCode needed).
+  const massRes = await h.postAction(h.deskPass, "p-mass-1", "recordMassDistribution", {
+    location: "AIIMS Flyover Open Camp",
+    sponsorNote: "Rotary CSR Grant",
+    source: "funded_procurement",
+    recipientsCount: 35,
+    lines: [{ variantId: "blanket", qty: 35 }, { variantId: "gloves", qty: 25 }],
+  });
+  assert.equal(massRes.status, 200);
+  assert.equal(massRes.body.result.campId, "CMP-001");
+
+  const deskAfterMass = (await h.getWork(h.deskPass)).body;
+  assertStockInvariant(deskAfterMass);
+  assert.equal(deskAfterMass.massDrives.length, 1);
+  const relay = await (await fetch(`${h.base}/relay`)).json();
+  assert.equal(relay.stats.massDrivesCount, 1);
+  assert.equal(relay.stats.massUnitsDelivered, 60);
 });
