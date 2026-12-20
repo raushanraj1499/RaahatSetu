@@ -561,3 +561,57 @@ test("multi-NGO SSE room isolation, security headers, HPP guard, and Admin live 
   assert.doesNotMatch(eventChunk, new RegExp(ngoB));
   assert.doesNotMatch(eventChunk, /ngob-intake-1/);
 });
+
+test("partial item handoff resolves waiting deadlock and bulk batch intake + pledge allocate multiple kits", async (t) => {
+  const h = await setupLiveHarness(t);
+
+  // Household HH-001 requests Blanket + Socks + Jacket (adult-M).
+  await h.postAction(h.eastPass, "p-hh-1", "registerHousehold", {
+    alias: "Kamla Devi",
+    area: "Kashmere Gate",
+    membersCount: 4,
+    childrenCount: 2,
+  });
+  const r1 = await h.postAction(h.eastPass, "p-req-1", "registerRequest", {
+    pointId: "east",
+    householdId: "HH-001",
+    lines: [{ variantId: "blanket", qty: 1 }, { variantId: "socks", qty: 1 }, { variantId: "jacket-adult-m", qty: 1 }],
+  });
+  assert.equal(r1.status, 200);
+
+  // Blanket & Socks are in stock, Jacket is 0 -> Waiting.
+  // Desk delivers Blanket + Socks immediately as partial handoff; Jacket remains Waiting.
+  const partialRes = await h.postAction(h.deskPass, "p-partial-1", "deliverPartial", {
+    ticketId: "RQ-001",
+    handoffCode: r1.body.result.handoffCode,
+    lines: [{ variantId: "blanket", qty: 1 }, { variantId: "socks", qty: 1 }],
+  });
+  assert.equal(partialRes.status, 200);
+  assert.equal(partialRes.body.result.status, "Waiting");
+
+  // Donor pledges bulk 50 units; mediator household summary reflects partial delivery immediately.
+  const bulkPledge = await fetch(`${h.base}/pledges`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ variantId: "jacket-adult-m", qty: 50, etaLabel: "Rotary Truckload 6 PM" }),
+  });
+  assert.equal(bulkPledge.status, 201);
+
+  const medBefore = (await h.getWork(h.eastPass)).body;
+  assert.match(medBefore.householdSummaries["HH-001"].recentItems.join(","), /\[partial\]/);
+
+  // Desk logs second Waiting request then records batch truckload intake -> reserves BOTH tickets immediately!
+  await h.postAction(h.westPass, "p-req-2", "registerRequest", {
+    pointId: "west",
+    lines: [{ variantId: "jacket-adult-m", qty: 2 }],
+  });
+  const batchRes = await h.postAction(h.deskPass, "p-batch-1", "confirmBatchIntake", {
+    lines: [{ variantId: "jacket-adult-m", qty: 10 }, { variantId: "blanket", qty: 20 }],
+  });
+  assert.equal(batchRes.status, 200);
+
+  const deskFinal = (await h.getWork(h.deskPass)).body;
+  assertStockInvariant(deskFinal);
+  assert.equal(deskFinal.tickets.find((x) => x.id === "RQ-001").status, "Reserved");
+  assert.equal(deskFinal.tickets.find((x) => x.id === "RQ-002").status, "Reserved");
+});
