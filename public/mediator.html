@@ -720,6 +720,21 @@
         }
 
         card.append(head, note, list);
+        if (Array.isArray(ticket.partialDeliveries) && ticket.partialDeliveries.length > 0 && ticket.status !== "Delivered") {
+          const deliveredList = [];
+          for (const batch of ticket.partialDeliveries) {
+            for (const item of batch.lines || []) {
+              const v = byVariant.get(item.variantId);
+              deliveredList.push(v ? `${item.qty} x ${formatVariant(v)}` : `${item.qty} x ${item.variantId}`);
+            }
+          }
+          const partialInfo = document.createElement("p");
+          partialInfo.className = "meta";
+          partialInfo.style.color = "var(--accent-dark)";
+          partialInfo.style.fontWeight = "600";
+          partialInfo.textContent = `Already handed off partially: ${deliveredList.join(", ")}`;
+          card.append(partialInfo);
+        }
         ticketsList.append(card);
       }
     }

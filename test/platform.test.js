@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { createApp } from "../src/app.js";
 import { ApiError } from "../src/contracts.js";
 import { createPlatform, hashPass } from "../src/platform.js";
-import { seedDrive } from "../src/seed.js";
+import { seedDrive, seedRealisticIndia } from "../src/seed.js";
 
 function keyOf(key) {
   return `${key.pk}\u0000${key.sk}`;
@@ -93,7 +93,7 @@ function createInMemoryDocClient() {
         const driveId = input.ExpressionAttributeValues?.[":driveId"];
         const items = [];
         for (const item of store.values()) {
-          if (item.entityType === entityType && item.driveId === driveId) {
+          if (!input.FilterExpression || (item.entityType === entityType && item.driveId === driveId)) {
             items.push(structuredClone(item));
           }
         }
@@ -735,4 +735,69 @@ test("multi-NGO registration, admin governance, concurrent approval race, suspen
     assert.equal(JSON.stringify(item).includes(rotatedDesk.pass), false);
     assert.equal(JSON.stringify(item).includes(newMedPass), false);
   }
+});
+
+test("seedRealisticIndia populates verified, pending, and suspended Indian NGOs with exact stock invariants", async (t) => {
+  const docClient = createInMemoryDocClient();
+  const tempDir = mkdtempSync(join(tmpdir(), "raahatsetu-india-"));
+  t.after(() => rmSync(tempDir, { recursive: true, force: true }));
+  const passesPath = join(tempDir, "local-passes.json");
+
+  const summary = await seedRealisticIndia({
+    docClient,
+    tableName: "test-table",
+    passesOutPath: passesPath,
+  });
+  assert.equal(summary.driveCount, 5);
+  assert.equal(summary.verifiedCount, 3);
+
+  const saved = JSON.parse(readFileSync(passesPath, "utf8"));
+  const svc = createPlatform({ docClient, tableName: "test-table", driveId: "winter-demo" });
+  const app = createApp(svc);
+  const server = app.listen(0, "127.0.0.1");
+  t.after(() => {
+    app.locals.closeSseStreams?.();
+    return new Promise((resolve) => server.close(resolve));
+  });
+  await once(server, "listening");
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const publicDrives = await (await fetch(`${base}/drives`)).json();
+  assert.deepEqual(
+    publicDrives.drives.map((d) => d.driveId),
+    ["winter-demo", "ngo-aashiana-lucknow-2026", "ngo-prayas-jaipur-2026"],
+  );
+
+  // Pending & Suspended drives must remain blocked publicly.
+  assert.equal((await fetch(`${base}/needs?drive=ngo-humsafar-patna-2026`)).status, 403);
+  assert.equal((await fetch(`${base}/needs?drive=ngo-sheetal-kanpur-audit`)).status, 403);
+
+  // Stock conservation invariant holds across every verified NGO drive.
+  for (const [driveId, ops] of Object.entries(saved.extraDrives)) {
+    if (driveId === "ngo-sheetal-kanpur-audit") continue;
+    const workRes = await fetch(`${base}/work`, { headers: { authorization: `Bearer ${ops["desk-1"].pass}` } });
+    assert.equal(workRes.status, 200);
+    const work = await workRes.json();
+    const held = new Map();
+    for (const tk of work.tickets) {
+      if (tk.status === "Reserved" || tk.status === "Ready") {
+        for (const l of tk.lines) held.set(l.variantId, (held.get(l.variantId) ?? 0) + l.qty);
+      }
+    }
+    for (const v of work.catalog) {
+      const { received, available, delivered } = work.stock[v.id];
+      assert.equal(received, available + (held.get(v.id) ?? 0) + delivered, `${driveId}:${v.id}`);
+    }
+  }
+
+  // Suspended NGO desk pass is locked out.
+  const kanpurDesk = saved.extraDrives["ngo-sheetal-kanpur-audit"]["desk-1"].pass;
+  assert.equal((await fetch(`${base}/work`, { headers: { authorization: `Bearer ${kanpurDesk}` } })).status, 401);
+
+  // Admin overview sees all 5 NGOs and audit entries.
+  const adminOverview = await (await fetch(`${base}/admin/overview`, {
+    headers: { authorization: `Bearer ${saved.operators["admin-1"].pass}` },
+  })).json();
+  assert.equal(adminOverview.drives.length, 5);
+  assert.equal(adminOverview.audit.length, 5);
 });

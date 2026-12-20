@@ -20,7 +20,7 @@ function applyAction(draft, command) {
   } else {
     result = applyDeskAction(draft, actor, type, payload);
   }
-  if (["registerRequest", "confirmIntake", "cancelTicket"].includes(type)) {
+  if (["registerRequest", "confirmIntake", "confirmBatchIntake", "deliverPartial", "cancelTicket"].includes(type)) {
     allocateWaiting(draft);
   }
   return result;

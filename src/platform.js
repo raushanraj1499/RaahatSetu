@@ -222,10 +222,14 @@ function formatActivitySummary(draft, command, result) {
       const label = variant ? `${variant.name} (${variant.size})` : payload?.variantId;
       return `NGO desk recorded ${payload?.qty} x ${label}`;
     }
+    case "confirmBatchIntake":
+      return `NGO desk recorded bulk drop-off (${result?.totalUnits ?? 0} units across ${result?.count ?? 0} items)`;
     case "markPacked":
       return `NGO desk packed kit ${result?.ticketId || ""} (Ready for pickup)`;
     case "recordDelivery":
       return `NGO desk confirmed handoff of kit ${result?.ticketId || ""}`;
+    case "deliverPartial":
+      return `NGO desk handed off ${result?.deliveredLines?.length ?? 0} in-stock item(s) for ${result?.ticketId || ""}`;
     case "cancelTicket":
       return `NGO desk cancelled kit ${result?.ticketId || ""}`;
     case "addVariant":
@@ -273,10 +277,23 @@ function buildHouseholdSummaries(drive) {
         const label = variant ? `${line.qty} x ${variant.name} (${variant.size})` : `${line.qty} x ${line.variantId}`;
         entry.recentItems.push(label);
       }
-    } else if (ticket.status === "Cancelled") {
-      entry.cancelledCount += 1;
     } else {
-      entry.activeCount += 1;
+      if (Array.isArray(ticket.partialDeliveries) && ticket.partialDeliveries.length > 0) {
+        for (const batch of ticket.partialDeliveries) {
+          for (const line of batch.lines || []) {
+            const variant = byVariant.get(line.variantId);
+            const label = variant
+              ? `${line.qty} x ${variant.name} (${variant.size}) [partial]`
+              : `${line.qty} x ${line.variantId} [partial]`;
+            entry.recentItems.push(label);
+          }
+        }
+      }
+      if (ticket.status === "Cancelled") {
+        entry.cancelledCount += 1;
+      } else {
+        entry.activeCount += 1;
+      }
     }
   }
   for (const summary of Object.values(summaries)) {
@@ -798,8 +815,8 @@ export function createPlatform(options = {}) {
       if (!variantId) {
         throw new ApiError(400, "INVALID_INPUT", "Choose an item to pledge.");
       }
-      if (!Number.isSafeInteger(qty) || qty < 1 || qty > 20) {
-        throw new ApiError(400, "INVALID_INPUT", "Enter a whole quantity between 1 and 20.");
+      if (!Number.isSafeInteger(qty) || qty < 1 || qty > 500) {
+        throw new ApiError(400, "INVALID_INPUT", "Enter a whole quantity between 1 and 500.");
       }
       if (etaLabel.length < 2 || etaLabel.length > 48) {
         throw new ApiError(400, "INVALID_INPUT", "Enter an estimated drop-off time (2 to 48 characters).");
