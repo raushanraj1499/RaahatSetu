@@ -110,6 +110,10 @@
     </section>
 
     <div id="desk-workspace" hidden>
+      <div class="drive-bar">
+        <span id="desk-drive-pill" class="pill pill-verified">Verified NGO Drive</span>
+        <span id="desk-reg-meta" class="meta" style="margin: 0;">Scoped strictly to your NGO pass</span>
+      </div>
       <section class="kpi-grid" aria-label="Desk summary">
         <div class="kpi-card">
           <div id="kpi-desk-waiting" class="kpi-value">0</div>
@@ -334,7 +338,9 @@
     const PASS_KEY = "raahatsetu.desk.pass";
     const PENDING_KEY = "raahatsetu.desk.pendingOp";
 
-    const { livePill } = mountNav("/desk");
+    const { livePill, updateNavDrive } = mountNav("/desk");
+    const deskDrivePill = document.querySelector("#desk-drive-pill");
+    const deskRegMeta = document.querySelector("#desk-reg-meta");
     const authCard = document.querySelector("#auth-card");
     const authForm = document.querySelector("#auth-form");
     const passInput = document.querySelector("#pass-input");
@@ -914,6 +920,12 @@
         }
 
         workState = body;
+        if (body.driveId) {
+          liveSync?.setDriveId(body.driveId);
+          updateNavDrive(body.driveId);
+          deskDrivePill.textContent = `${body.ngoProfile?.name || body.driveId} (${body.driveId})`;
+          deskRegMeta.textContent = `Reg: ${body.ngoProfile?.registrationId || "Verified"} · Verified by ${body.ngoProfile?.verifiedBy || "Platform Admin"}`;
+        }
         liveSync?.setKnownVersion(body.driveVersion);
         authCard.hidden = true;
         workspaceEl.hidden = false;

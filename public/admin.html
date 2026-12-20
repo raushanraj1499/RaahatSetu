@@ -1,0 +1,570 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Platform Admin · RaahatSetu</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    .topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 1rem; }
+    .form-inline { display: flex; flex-wrap: wrap; gap: 0.65rem; align-items: flex-end; }
+    .form-inline > label { flex: 1 1 14rem; display: grid; gap: 0.25rem; font-size: 0.88rem; font-weight: 600; }
+    .ngo-card {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.9rem;
+      background: var(--surface);
+      margin-bottom: 0.75rem;
+    }
+    .ngo-card.is-pending { border-color: #d6b66f; background: #fffdf7; }
+    .ngo-card.is-suspended { border-color: #d99d99; background: #fff8f8; }
+    .ngo-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.4rem; }
+    .meta-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.35rem 0.9rem; font-size: 0.86rem; color: var(--muted); margin-bottom: 0.6rem; }
+    .meta-grid strong { color: var(--text); font-weight: 600; }
+    .gov-controls { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; margin-top: 0.6rem; }
+    .gov-controls input { flex: 1 1 14rem; min-width: 12rem; }
+    .pass-box { border: 2px solid var(--accent); background: #eff7f4; border-radius: 10px; padding: 0.9rem 1rem; margin-bottom: 1rem; }
+    .pass-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1rem; font-weight: 700; word-break: break-all; background: #fff; padding: 0.45rem 0.65rem; border-radius: 6px; border: 1px solid var(--border); display: inline-block; margin-top: 0.35rem; }
+    .metric-strip { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.45rem; }
+    @media (max-width: 720px) {
+      .meta-grid { grid-template-columns: minmax(0, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="topbar">
+      <div>
+        <h1>Platform Governance &amp; NGO Verification</h1>
+        <p class="lead" style="margin-bottom: 0;">Verify NGO credentials before enabling live drives, suspend compromised drives instantly, and inspect the audit trail.</p>
+      </div>
+      <div style="display: flex; align-items: center; gap: 0.5rem;">
+        <span id="admin-updated" class="meta" style="margin: 0;"></span>
+        <button id="refresh-btn" type="button" hidden>Refresh</button>
+        <button id="signout-btn" type="button" class="btn-quiet" hidden>Sign out</button>
+      </div>
+    </div>
+
+    <section id="status-banner" class="card" aria-live="polite" hidden>
+      <p id="banner-title" style="margin: 0; font-weight: 650;"></p>
+      <p id="banner-detail" class="meta" style="margin-top: 0.2rem;"></p>
+    </section>
+
+    <section id="auth-card" class="card" style="max-width: 34rem;">
+      <h2>Sign in as Platform Admin</h2>
+      <p class="meta">Restricted to the platform verification authority (`admin-1`). NGO desk and mediator passes cannot access governance controls.</p>
+      <form id="auth-form" class="form-inline" style="margin-top: 0.65rem;">
+        <label>Platform admin pass
+          <input id="admin-pass-input" type="password" autocomplete="current-password" required placeholder="Enter admin pass">
+        </label>
+        <button id="signin-btn" type="submit" class="btn-primary">Sign in</button>
+      </form>
+    </section>
+
+    <div id="admin-workspace" hidden>
+      <div id="issued-pass-box" class="pass-box" hidden>
+        <strong id="issued-pass-title">One-time NGO desk pass issued</strong>
+        <p class="meta">Copy this credential and deliver it securely to the verified NGO's coordinator. It cannot be retrieved again.</p>
+        <div id="issued-pass-value" class="pass-code"></div>
+        <div class="gov-controls">
+          <button id="copy-pass-btn" type="button" class="btn-sm btn-primary">Copy pass</button>
+          <button id="dismiss-pass-btn" type="button" class="btn-sm btn-quiet">Dismiss</button>
+        </div>
+      </div>
+
+      <section class="kpi-grid" aria-label="Platform metrics">
+        <div class="kpi-card is-highlight">
+          <div id="kpi-pending" class="kpi-value">0</div>
+          <div class="kpi-label">Pending verification</div>
+        </div>
+        <div class="kpi-card">
+          <div id="kpi-verified" class="kpi-value">0</div>
+          <div class="kpi-label">Verified active NGOs</div>
+        </div>
+        <div class="kpi-card">
+          <div id="kpi-suspended" class="kpi-value">0</div>
+          <div class="kpi-label">Suspended / Rejected</div>
+        </div>
+        <div class="kpi-card">
+          <div id="kpi-mediators" class="kpi-value">0</div>
+          <div class="kpi-label">Verified mediators (all NGOs)</div>
+        </div>
+      </section>
+
+      <section class="card" aria-label="Pending NGO applications">
+        <div class="ngo-head">
+          <div>
+            <h2 style="margin: 0;">Pending NGO verification queue</h2>
+            <p class="meta">Inspect government/charity registration IDs and certifying authorities before activating any drive.</p>
+          </div>
+          <span id="pending-badge" class="pill pill-waiting">0 pending</span>
+        </div>
+        <div id="pending-list" style="margin-top: 0.75rem;"></div>
+      </section>
+
+      <section class="card" aria-label="Verified and managed NGOs">
+        <div class="ngo-head">
+          <div>
+            <h2 style="margin: 0;">Registered NGO drives</h2>
+            <p class="meta">Instant suspension revokes NGO desk and mediator passes across DynamoDB and blocks public access.</p>
+          </div>
+          <span id="managed-badge" class="pill pill-verified">0 drives</span>
+        </div>
+        <div id="managed-list" style="margin-top: 0.75rem;"></div>
+      </section>
+
+      <section class="card" aria-label="Platform governance audit trail">
+        <h2>Immutable platform audit log</h2>
+        <p class="meta" style="margin-bottom: 0.5rem;">All NGO registrations, approvals, rejections, suspensions, and desk pass rotations.</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Time</th>
+                <th scope="col">Action</th>
+                <th scope="col">NGO Drive</th>
+                <th scope="col">Actor</th>
+                <th scope="col">Status</th>
+                <th scope="col">Reason / Reference</th>
+              </tr>
+            </thead>
+            <tbody id="audit-rows"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script type="module">
+    import { createLiveSync, formatTime, mountNav, showToast } from "/ui.js";
+
+    const PASS_KEY = "raahatsetu_admin_pass";
+    const { livePill } = mountNav("/admin");
+
+    const authCard = document.getElementById("auth-card");
+    const authForm = document.getElementById("auth-form");
+    const passInput = document.getElementById("admin-pass-input");
+    const signinBtn = document.getElementById("signin-btn");
+    const refreshBtn = document.getElementById("refresh-btn");
+    const signoutBtn = document.getElementById("signout-btn");
+    const workspaceEl = document.getElementById("admin-workspace");
+    const statusBanner = document.getElementById("status-banner");
+    const bannerTitle = document.getElementById("banner-title");
+    const bannerDetail = document.getElementById("banner-detail");
+    const adminUpdated = document.getElementById("admin-updated");
+
+    const issuedPassBox = document.getElementById("issued-pass-box");
+    const issuedPassTitle = document.getElementById("issued-pass-title");
+    const issuedPassValue = document.getElementById("issued-pass-value");
+    const copyPassBtn = document.getElementById("copy-pass-btn");
+    const dismissPassBtn = document.getElementById("dismiss-pass-btn");
+
+    const kpiPending = document.getElementById("kpi-pending");
+    const kpiVerified = document.getElementById("kpi-verified");
+    const kpiSuspended = document.getElementById("kpi-suspended");
+    const kpiMediators = document.getElementById("kpi-mediators");
+    const pendingBadge = document.getElementById("pending-badge");
+    const managedBadge = document.getElementById("managed-badge");
+    const pendingList = document.getElementById("pending-list");
+    const managedList = document.getElementById("managed-list");
+    const auditRows = document.getElementById("audit-rows");
+
+    let inFlight = false;
+
+    function getPass() {
+      return sessionStorage.getItem(PASS_KEY) || "";
+    }
+
+    function setPass(value) {
+      if (value) sessionStorage.setItem(PASS_KEY, value);
+      else sessionStorage.removeItem(PASS_KEY);
+    }
+
+    function showBanner(kindClass, title, detail = "") {
+      statusBanner.className = `card ${kindClass}`;
+      bannerTitle.textContent = title;
+      bannerDetail.textContent = detail;
+      statusBanner.hidden = false;
+    }
+
+    function hideBanner() {
+      statusBanner.hidden = true;
+    }
+
+    function statusPill(status) {
+      switch (status) {
+        case "Verified": return "pill-verified";
+        case "Pending": return "pill-waiting";
+        case "Suspended": return "pill-suspended";
+        default: return "pill-rejected";
+      }
+    }
+
+    function buildMetaCell(label, value) {
+      const div = document.createElement("div");
+      const strong = document.createElement("strong");
+      strong.textContent = `${label}: `;
+      const span = document.createElement("span");
+      span.textContent = value || "—";
+      div.append(strong, span);
+      return div;
+    }
+
+    async function sendDecision(driveId, decision, reason, orgName) {
+      const pass = getPass();
+      if (!pass || inFlight) return;
+      inFlight = true;
+      for (const btn of workspaceEl.querySelectorAll("button")) btn.disabled = true;
+
+      try {
+        const res = await fetch("/admin/drives/decision", {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${pass}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ driveId, decision, reason }),
+        });
+        const body = await res.json().catch(() => null);
+        if (!res.ok) {
+          const msg = body?.error?.message || `Governance action failed (HTTP ${res.status}).`;
+          showBanner("card-error", msg);
+          showToast("error", "Action failed", msg);
+          if (res.status === 409) await loadOverview();
+          return;
+        }
+
+        if (body.pass) {
+          issuedPassTitle.textContent = `One-time desk-1 pass for ${orgName} (${body.driveId})`;
+          issuedPassValue.textContent = body.pass;
+          issuedPassBox.hidden = false;
+        }
+        showBanner("card-accent", `NGO ${orgName}: ${body.status}`, `Drive ID: ${body.driveId}`);
+        showToast("info", `Drive ${body.status}`, orgName);
+        await loadOverview();
+      } catch {
+        showBanner("card-error", "Network error while updating NGO governance.");
+      } finally {
+        inFlight = false;
+        for (const btn of workspaceEl.querySelectorAll("button")) btn.disabled = false;
+      }
+    }
+
+    function renderOverview(data) {
+      const drives = data.drives || [];
+      const pending = drives.filter((d) => d.status === "Pending");
+      const verified = drives.filter((d) => d.status === "Verified");
+      const suspendedOrRejected = drives.filter((d) => d.status === "Suspended" || d.status === "Rejected");
+      const totalMediators = drives.reduce((acc, d) => acc + (d.verifiedMediatorsCount || 0), 0);
+
+      kpiPending.textContent = String(pending.length);
+      kpiVerified.textContent = String(verified.length);
+      kpiSuspended.textContent = String(suspendedOrRejected.length);
+      kpiMediators.textContent = String(totalMediators);
+
+      pendingBadge.textContent = `${pending.length} pending`;
+      managedBadge.textContent = `${drives.length - pending.length} drives`;
+
+      pendingList.replaceChildren();
+      if (pending.length === 0) {
+        const empty = document.createElement("p");
+        empty.className = "meta";
+        empty.textContent = "No NGO onboarding applications waiting for verification.";
+        pendingList.append(empty);
+      } else {
+        for (const d of pending) {
+          const card = document.createElement("article");
+          card.className = "ngo-card is-pending";
+
+          const head = document.createElement("div");
+          head.className = "ngo-head";
+          const titleWrap = document.createElement("div");
+          const h3 = document.createElement("h3");
+          h3.textContent = d.orgName;
+          h3.style.margin = "0";
+          const sub = document.createElement("p");
+          sub.className = "meta";
+          sub.textContent = `Drive ID: ${d.driveId} · Submitted ${formatTime(d.createdAt)}`;
+          titleWrap.append(h3, sub);
+
+          const badge = document.createElement("span");
+          badge.className = `pill ${statusPill(d.status)}`;
+          badge.textContent = d.status;
+          head.append(titleWrap, badge);
+
+          const grid = document.createElement("div");
+          grid.className = "meta-grid";
+          grid.append(
+            buildMetaCell("Reg ID", d.registrationId),
+            buildMetaCell("Certifying authority", d.verifiedByAuthority),
+            buildMetaCell("Coordinator", `${d.coordinatorName} (${d.contactHint})`),
+            buildMetaCell("Drop-off", `${d.dropOffLabel} — ${d.dropOffAddress}`),
+            buildMetaCell("Hours", d.hours),
+            buildMetaCell("Meeting points", (d.meetingPoints || []).map((p) => p.label).join(", ")),
+          );
+          if (d.notes) {
+            const notesEl = buildMetaCell("Applicant notes", d.notes);
+            notesEl.style.gridColumn = "1 / -1";
+            grid.append(notesEl);
+          }
+
+          const controls = document.createElement("div");
+          controls.className = "gov-controls";
+          const reasonInput = document.createElement("input");
+          reasonInput.placeholder = "Verification note or rejection reason (required for Reject)";
+          reasonInput.maxLength = 160;
+
+          const approveBtn = document.createElement("button");
+          approveBtn.type = "button";
+          approveBtn.className = "btn-sm btn-primary";
+          approveBtn.textContent = "Approve & issue desk pass";
+          approveBtn.addEventListener("click", () => {
+            sendDecision(d.driveId, "approve", reasonInput.value.trim(), d.orgName);
+          });
+
+          const rejectBtn = document.createElement("button");
+          rejectBtn.type = "button";
+          rejectBtn.className = "btn-sm btn-danger";
+          rejectBtn.textContent = "Reject";
+          rejectBtn.addEventListener("click", () => {
+            const reason = reasonInput.value.trim();
+            if (reason.length < 4) {
+              showToast("warn", "Reason required", "Enter at least 4 characters explaining why the application was rejected.");
+              reasonInput.focus();
+              return;
+            }
+            sendDecision(d.driveId, "reject", reason, d.orgName);
+          });
+
+          controls.append(reasonInput, approveBtn, rejectBtn);
+          card.append(head, grid, controls);
+          pendingList.append(card);
+        }
+      }
+
+      const managed = drives.filter((d) => d.status !== "Pending");
+      managedList.replaceChildren();
+      if (managed.length === 0) {
+        const empty = document.createElement("p");
+        empty.className = "meta";
+        empty.textContent = "No verified or archived NGO drives yet.";
+        managedList.append(empty);
+      } else {
+        for (const d of managed) {
+          const card = document.createElement("article");
+          card.className = d.status === "Suspended" ? "ngo-card is-suspended" : "ngo-card";
+
+          const head = document.createElement("div");
+          head.className = "ngo-head";
+          const titleWrap = document.createElement("div");
+          const h3 = document.createElement("h3");
+          h3.textContent = d.orgName;
+          h3.style.margin = "0";
+          const sub = document.createElement("p");
+          sub.className = "meta";
+          sub.textContent = `${d.driveId} · Reg: ${d.registrationId} (${d.verifiedByAuthority})`;
+          titleWrap.append(h3, sub);
+
+          const badge = document.createElement("span");
+          badge.className = `pill ${statusPill(d.status)}`;
+          badge.textContent = d.status;
+          head.append(titleWrap, badge);
+
+          const grid = document.createElement("div");
+          grid.className = "meta-grid";
+          grid.append(
+            buildMetaCell("Coordinator", `${d.coordinatorName} (${d.contactHint})`),
+            buildMetaCell("Drop-off", `${d.dropOffLabel} — ${d.dropOffAddress}`),
+          );
+          if (d.decisionReason) {
+            const rEl = buildMetaCell("Governance note", d.decisionReason);
+            rEl.style.gridColumn = "1 / -1";
+            grid.append(rEl);
+          }
+
+          const strip = document.createElement("div");
+          strip.className = "metric-strip";
+          for (const text of [
+            `v${d.version}`,
+            `${d.waitingCount} waiting`,
+            `${d.deliveredCount} delivered`,
+            `${d.householdsCount} households`,
+            `${d.verifiedMediatorsCount} verified mediators`,
+            `${d.pendingMediatorsCount} pending mediators`,
+          ]) {
+            const p = document.createElement("span");
+            p.className = "pill pill-delivered";
+            p.textContent = text;
+            strip.append(p);
+          }
+
+          card.append(head, grid, strip);
+
+          if (d.status === "Verified" || d.status === "Suspended") {
+            const controls = document.createElement("div");
+            controls.className = "gov-controls";
+            const reasonInput = document.createElement("input");
+            reasonInput.placeholder = "Audit reason (required to suspend)";
+            reasonInput.maxLength = 160;
+            controls.append(reasonInput);
+
+            if (d.status === "Verified") {
+              const viewLink = document.createElement("a");
+              viewLink.href = `/donor?drive=${encodeURIComponent(d.driveId)}`;
+              viewLink.className = "meta";
+              viewLink.style.margin = "0 0.35rem 0 0";
+              viewLink.textContent = "Open /donor";
+
+              const rotateBtn = document.createElement("button");
+              rotateBtn.type = "button";
+              rotateBtn.className = "btn-sm";
+              rotateBtn.textContent = "Rotate desk pass";
+              rotateBtn.addEventListener("click", () => {
+                sendDecision(d.driveId, "rotate-desk", reasonInput.value.trim() || "Admin credential rotation", d.orgName);
+              });
+
+              const suspendBtn = document.createElement("button");
+              suspendBtn.type = "button";
+              suspendBtn.className = "btn-sm btn-danger";
+              suspendBtn.textContent = "Suspend NGO";
+              suspendBtn.addEventListener("click", () => {
+                const reason = reasonInput.value.trim();
+                if (reason.length < 4) {
+                  showToast("warn", "Audit reason required", "Enter at least 4 characters explaining why this NGO is being suspended.");
+                  reasonInput.focus();
+                  return;
+                }
+                sendDecision(d.driveId, "suspend", reason, d.orgName);
+              });
+
+              controls.append(viewLink, rotateBtn, suspendBtn);
+            } else {
+              const reactBtn = document.createElement("button");
+              reactBtn.type = "button";
+              reactBtn.className = "btn-sm btn-primary";
+              reactBtn.textContent = "Reactivate NGO";
+              reactBtn.addEventListener("click", () => {
+                sendDecision(d.driveId, "reactivate", reasonInput.value.trim() || "Compliance restored", d.orgName);
+              });
+              controls.append(reactBtn);
+            }
+            card.append(controls);
+          }
+
+          managedList.append(card);
+        }
+      }
+
+      auditRows.replaceChildren();
+      const audit = data.audit || [];
+      if (audit.length === 0) {
+        const row = auditRows.insertRow();
+        const cell = row.insertCell();
+        cell.colSpan = 6;
+        cell.className = "meta";
+        cell.textContent = "No platform governance events recorded yet.";
+      } else {
+        for (const item of audit) {
+          const row = auditRows.insertRow();
+          row.insertCell().textContent = formatTime(item.at);
+          row.insertCell().textContent = item.action;
+          row.insertCell().textContent = `${item.targetLabel} (${item.targetDriveId})`;
+          row.insertCell().textContent = item.actorId;
+          const stCell = row.insertCell();
+          const stPill = document.createElement("span");
+          stPill.className = `pill ${statusPill(item.status)}`;
+          stPill.textContent = item.status;
+          stCell.append(stPill);
+          row.insertCell().textContent = item.reason || "—";
+        }
+      }
+
+      adminUpdated.textContent = `Updated ${formatTime(new Date())}`;
+    }
+
+    function setSignedOut() {
+      authCard.hidden = false;
+      workspaceEl.hidden = true;
+      refreshBtn.hidden = true;
+      signoutBtn.hidden = true;
+      issuedPassValue.textContent = "";
+      issuedPassBox.hidden = true;
+    }
+
+    async function loadOverview() {
+      const pass = getPass();
+      if (!pass) {
+        setSignedOut();
+        return false;
+      }
+      refreshBtn.disabled = true;
+      try {
+        const res = await fetch("/admin/overview", {
+          headers: { authorization: `Bearer ${pass}` },
+          cache: "no-store",
+        });
+        const body = await res.json().catch(() => null);
+        if (!res.ok) {
+          if (res.status === 401 || res.status === 403) {
+            setPass("");
+            setSignedOut();
+          }
+          showBanner("card-error", body?.error?.message || `Unable to load admin console (HTTP ${res.status}).`);
+          return false;
+        }
+        authCard.hidden = true;
+        workspaceEl.hidden = false;
+        refreshBtn.hidden = false;
+        signoutBtn.hidden = false;
+        renderOverview(body);
+        return true;
+      } catch {
+        showBanner("card-error", "Network error loading governance overview.");
+        return false;
+      } finally {
+        refreshBtn.disabled = false;
+      }
+    }
+
+    authForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const pass = passInput.value.trim();
+      if (!pass) return;
+      signinBtn.disabled = true;
+      hideBanner();
+      setPass(pass);
+      passInput.value = "";
+      await loadOverview();
+      signinBtn.disabled = false;
+    });
+
+    signoutBtn.addEventListener("click", () => {
+      setPass("");
+      hideBanner();
+      setSignedOut();
+    });
+
+    refreshBtn.addEventListener("click", loadOverview);
+
+    copyPassBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(issuedPassValue.textContent);
+        showToast("info", "Copied", "Deliver privately to the verified NGO coordinator.");
+      } catch {
+        showToast("warn", "Copy manually", "Select the one-time desk pass shown above.");
+      }
+    });
+
+    dismissPassBtn.addEventListener("click", () => {
+      issuedPassValue.textContent = "";
+      issuedPassBox.hidden = true;
+    });
+
+    createLiveSync({ onUpdate: () => {}, statusEl: livePill, subscribeSse: false });
+    if (getPass()) {
+      loadOverview();
+    }
+  </script>
+</body>
+</html>

@@ -103,6 +103,9 @@
         <h2>Apply as a verified field mediator</h2>
         <p class="meta" style="margin-bottom: 0.75rem;">NGO desk staff review your application and issue a private pass.</p>
         <form id="apply-form" class="form-grid">
+          <label class="field full">Verified NGO drive
+            <select id="apply-drive-select" name="driveId"></select>
+          </label>
           <label class="field">Full name
             <input name="name" maxlength="48" required placeholder="e.g. Asha Volunteer">
           </label>
@@ -143,6 +146,10 @@
     </section>
 
     <div id="workspace" hidden>
+      <div class="drive-bar">
+        <span id="mediator-drive-pill" class="pill pill-verified">Verified NGO Drive</span>
+        <span id="mediator-actor-meta" class="meta" style="margin: 0;">Scoped strictly to your verified NGO</span>
+      </div>
       <section id="ready-alert" class="card card-accent" aria-live="polite" hidden>
         <div class="ticket-head">
           <div>
@@ -253,13 +260,13 @@
   </main>
 
   <script type="module">
-    import { createLiveSync, mountNav, showToast } from "/ui.js";
+    import { createLiveSync, driveQuerySuffix, getDriveId, mountNav, showToast } from "/ui.js";
 
     const PASS_KEY = "raahatsetu.mediator.pass";
     const PENDING_KEY = "raahatsetu.mediator.pendingOp";
     const MAX_LINES = 6;
 
-    const { livePill } = mountNav("/mediator");
+    const { livePill, updateNavDrive } = mountNav("/mediator");
     const authSection = document.getElementById("auth-section");
     const authTabPass = document.getElementById("auth-tab-pass");
     const authTabApply = document.getElementById("auth-tab-apply");
@@ -267,7 +274,10 @@
     const applyCard = document.getElementById("apply-card");
     const authForm = document.getElementById("auth-form");
     const applyForm = document.getElementById("apply-form");
+    const applyDriveSelect = document.getElementById("apply-drive-select");
     const applySubmitBtn = document.getElementById("apply-submit-btn");
+    const mediatorDrivePill = document.getElementById("mediator-drive-pill");
+    const mediatorActorMeta = document.getElementById("mediator-actor-meta");
     const passInput = document.getElementById("pass-input");
     const signinBtn = document.getElementById("signin-btn");
     const refreshBtn = document.getElementById("refresh-btn");
@@ -787,6 +797,12 @@
         }
 
         workState = body;
+        if (body.driveId) {
+          liveSync?.setDriveId(body.driveId);
+          updateNavDrive(body.driveId);
+          mediatorDrivePill.textContent = `${body.ngoProfile?.name || body.driveId} (${body.driveId})`;
+          mediatorActorMeta.textContent = `${body.actorId} · Reg: ${body.ngoProfile?.registrationId || "Verified"}`;
+        }
         liveSync?.setKnownVersion(body.driveVersion);
         authSection.hidden = true;
         workspaceEl.hidden = false;
@@ -940,13 +956,45 @@
       signinBtn.disabled = false;
     });
 
+    let applyDrives = [];
+    function syncApplyPoints() {
+      const selected = applyDrives.find((d) => d.driveId === applyDriveSelect.value) || applyDrives[0];
+      if (!selected?.meetingPoints?.length) return;
+      applyForm.elements.pointId.replaceChildren(
+        ...selected.meetingPoints.map((p) => new Option(p.label, p.id)),
+      );
+    }
+
+    async function loadApplyDrives() {
+      try {
+        const res = await fetch("/drives", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        applyDrives = Array.isArray(data.drives) ? data.drives : [];
+        if (applyDrives.length > 0) {
+          applyDriveSelect.replaceChildren(
+            ...applyDrives.map((d) => new Option(`${d.ngoProfile?.name || d.driveId} (${d.driveId})`, d.driveId)),
+          );
+          const pre = getDriveId();
+          if (pre && applyDrives.some((d) => d.driveId === pre)) {
+            applyDriveSelect.value = pre;
+          }
+          syncApplyPoints();
+        }
+      } catch {
+        // Keep defaults.
+      }
+    }
+    applyDriveSelect.addEventListener("change", syncApplyPoints);
+
     applyForm.addEventListener("submit", async (event) => {
       event.preventDefault();
       applySubmitBtn.disabled = true;
       hideBanner();
       const fd = new FormData(applyForm);
+      const selectedDrive = String(fd.get("driveId") || getDriveId() || "").trim();
       try {
-        const res = await fetch("/apply", {
+        const res = await fetch(`/apply${driveQuerySuffix(selectedDrive)}`, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
@@ -963,6 +1011,7 @@
           return;
         }
         applyForm.reset();
+        syncApplyPoints();
         showBanner(
           "card-accent",
           `Application ${body.applicationId} submitted.`,
@@ -1044,6 +1093,7 @@
       statusEl: livePill,
     });
 
+    loadApplyDrives();
     if (getPass()) {
       loadWork({ preserveForm: false });
     }
