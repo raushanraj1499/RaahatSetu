@@ -46,7 +46,22 @@ function createInMemoryDocClient() {
       }
 
       if (name === "PutCommand") {
-        store.set(keyOf({ pk: input.Item.pk, sk: input.Item.sk }), structuredClone(input.Item));
+        const k = keyOf({ pk: input.Item.pk, sk: input.Item.sk });
+        const existing = store.get(k);
+        if (input.ConditionExpression === "attribute_not_exists(pk)" && existing) {
+          const err = new Error("Conditional check failed");
+          err.name = "ConditionalCheckFailedException";
+          throw err;
+        }
+        if (input.ConditionExpression === "attribute_exists(pk) AND #version = :expectedVersion") {
+          const expected = input.ExpressionAttributeValues[":expectedVersion"];
+          if (!existing || existing.version !== expected) {
+            const err = new Error("Conditional check failed");
+            err.name = "ConditionalCheckFailedException";
+            throw err;
+          }
+        }
+        store.set(k, structuredClone(input.Item));
         return {};
       }
 
@@ -146,7 +161,10 @@ async function setupLiveHarness(t) {
   const saved = JSON.parse(readFileSync(passesPath, "utf8")).operators;
   const svc = createPlatform({ docClient, tableName: "e2e-table", driveId: "winter-demo" });
   const server = createApp(svc).listen(0, "127.0.0.1");
-  t.after(() => new Promise((resolve) => server.close(resolve)));
+  t.after(() => new Promise((resolve) => {
+    server.closeAllConnections?.();
+    server.close(resolve);
+  }));
   await once(server, "listening");
   const base = `http://127.0.0.1:${server.address().port}`;
 
@@ -348,4 +366,112 @@ test("end-to-end return rehearsal restores stock, reallocates B, and replays ret
     () => applyDeskAction(deskWork, { id: "mediator-east", role: "mediator" }, "confirmIntake", { variantId: "blanket", qty: 1 }),
     (err) => err.status === 403 && err.code === "FORBIDDEN",
   );
+});
+
+test("real-time relay, donor pledges, household history mapping, and 6-way concurrent race handling", async (t) => {
+  const h = await setupLiveHarness(t);
+
+  // Connect SSE listener before mutations.
+  const abort = new AbortController();
+  t.after(() => abort.abort());
+  const sseRes = await fetch(`${h.base}/events`, { signal: abort.signal });
+  assert.equal(sseRes.status, 200);
+  const reader = sseRes.body.getReader();
+  const firstChunk = new TextDecoder().decode((await reader.read()).value);
+  assert.match(firstChunk, /event: connected/);
+
+  // Public donor submits soft pledge -> updates /relay and broadcasts SSE.
+  const pledgeRes = await fetch(`${h.base}/pledges`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ variantId: "sweater-child-m", qty: 1, etaLabel: "Today 5 PM" }),
+  });
+  assert.equal(pledgeRes.status, 201);
+  const pledge = await pledgeRes.json();
+
+  const sseEventChunk = new TextDecoder().decode((await reader.read()).value);
+  assert.match(sseEventChunk, /event: drive-updated/);
+  await reader.cancel();
+  abort.abort();
+
+  const relay1 = await (await fetch(`${h.base}/relay`)).json();
+  assert.equal(relay1.pledges.length, 1);
+  assert.equal(relay1.pledges[0].id, pledge.pledgeId);
+
+  // Register household HH-001 and link a request, then clear pledge from desk.
+  const hhRes = await h.postAction(h.eastPass, "race-hh-1", "registerHousehold", {
+    alias: "Family Kaur-2",
+    area: "East Gate",
+    membersCount: 3,
+    childrenCount: 1,
+    notes: "Needs child-M sweater",
+  });
+  assert.equal(hhRes.status, 200);
+
+  const req1 = await h.postAction(h.eastPass, "race-req-1", "registerRequest", {
+    pointId: "east",
+    householdId: "HH-001",
+    lines: [{ variantId: "blanket", qty: 1 }, { variantId: "sweater-child-m", qty: 1 }],
+  });
+  assert.equal(req1.status, 200);
+  assert.match(req1.body.result.handoffCode, /^[A-Z0-9]{4}$/);
+
+  // 6 concurrent operations via Promise.all:
+  // - Two intake confirmations (1 child-M sweater + 1 gloves)
+  // - Two mediator actions (west household + west request)
+  // - One clearPledge
+  // - One duplicate registerRequest replay (same operationId)
+  const concurrent = await Promise.all([
+    h.postAction(h.deskPass, "conc-intake-1", "confirmIntake", { variantId: "sweater-child-m", qty: 1 }),
+    h.postAction(h.deskPass, "conc-intake-2", "confirmIntake", { variantId: "gloves", qty: 2 }),
+    h.postAction(h.westPass, "conc-hh-west", "registerHousehold", {
+      alias: "Family Begum-7",
+      area: "West Gate",
+      membersCount: 5,
+      childrenCount: 2,
+    }),
+    h.postAction(h.westPass, "conc-req-west", "registerRequest", {
+      pointId: "west",
+      lines: [{ variantId: "shawl", qty: 1 }],
+    }),
+    h.postAction(h.deskPass, "conc-clear-pledge", "clearPledge", { pledgeId: pledge.pledgeId }),
+    h.postAction(h.eastPass, "race-req-1", "registerRequest", {
+      pointId: "east",
+      householdId: "HH-001",
+      lines: [{ variantId: "blanket", qty: 1 }, { variantId: "sweater-child-m", qty: 1 }],
+    }),
+  ]);
+
+  assert.ok(concurrent.every((res) => res.status === 200));
+
+  // Two desk operators race to mark RQ-001 packed simultaneously: exactly one 200 and one 409.
+  const packRace = await Promise.all([
+    h.postAction(h.deskPass, "pack-race-a", "markPacked", { ticketId: "RQ-001" }),
+    h.postAction(h.deskPass, "pack-race-b", "markPacked", { ticketId: "RQ-001" }),
+  ]);
+  const packStatuses = packRace.map((r) => r.status).sort((a, b) => a - b);
+  assert.deepEqual(packStatuses, [200, 409]);
+
+  const deskFinal = (await h.getWork(h.deskPass)).body;
+  assertStockInvariant(deskFinal);
+  assert.equal(deskFinal.households.length, 2);
+  assert.equal(deskFinal.tickets.find((x) => x.id === "RQ-001").status, "Ready");
+  assert.equal(deskFinal.tickets.find((x) => x.id === "RQ-002").status, "Reserved");
+  assert.equal(deskFinal.pledges[0].status, "Cleared");
+
+  // Deliver RQ-001 using its handoffCode, then confirm west mediator gets anonymized HH-001 history without east's private ticket.
+  const deliverRes = await h.postAction(h.deskPass, "race-deliv-1", "recordDelivery", {
+    ticketId: "RQ-001",
+    handoffCode: req1.body.result.handoffCode,
+  });
+  assert.equal(deliverRes.status, 200);
+
+  const westWork = (await h.getWork(h.westPass)).body;
+  assert.equal(westWork.households.length, 2);
+  assert.equal(westWork.householdSummaries["HH-001"].deliveredCount, 1);
+  assert.deepEqual(westWork.tickets.map((x) => x.id), ["RQ-002"]);
+
+  const pulse = await (await fetch(`${h.base}/pulse`)).json();
+  assert.equal(pulse.version, deskFinal.driveVersion + 1);
+  assert.equal(pulse.waitingCount, 0);
 });
