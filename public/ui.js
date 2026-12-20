@@ -146,7 +146,7 @@ export function renderTimeline(container, activity = []) {
   }
 }
 
-export function createLiveSync({ onUpdate, statusEl, driveId = getDriveId(), subscribeSse = true, intervalMs = 3500 }) {
+export function createLiveSync({ onUpdate, statusEl, driveId = getDriveId(), subscribeSse = true, showVersion, intervalMs = 3500 }) {
   let currentDriveId = driveId || "";
   let lastVersion = null;
   let stopped = false;
@@ -154,11 +154,27 @@ export function createLiveSync({ onUpdate, statusEl, driveId = getDriveId(), sub
   let timer = null;
   let pendingTrigger = false;
 
-  function setStatus(state, label) {
+  const isOperatorPage = typeof showVersion === "boolean"
+    ? showVersion
+    : ["/mediator", "/desk", "/admin"].some((p) => window.location.pathname.startsWith(p));
+
+  function setStatus(state, label, titleText = "") {
     if (!statusEl) return;
     statusEl.dataset.state = state;
+    if (titleText) statusEl.title = titleText;
     const textEl = statusEl.querySelector("span:last-child");
     if (textEl) textEl.textContent = label;
+  }
+
+  function formatLiveStatus(version) {
+    if (typeof version !== "number") {
+      return { label: "Live", title: "Real-time sync active" };
+    }
+    const title = `Real-time sync active (State revision v${version})`;
+    return {
+      label: isOperatorPage ? `Live · v${version}` : "Live",
+      title,
+    };
   }
 
   async function trigger(reason) {
@@ -174,7 +190,8 @@ export function createLiveSync({ onUpdate, statusEl, driveId = getDriveId(), sub
   function setKnownVersion(version) {
     if (typeof version === "number") {
       lastVersion = version;
-      setStatus("live", `Live · v${version}`);
+      const { label, title } = formatLiveStatus(version);
+      setStatus("live", label, title);
     }
   }
 
@@ -185,13 +202,14 @@ export function createLiveSync({ onUpdate, statusEl, driveId = getDriveId(), sub
     try {
       es = new EventSource(`/events${driveQuerySuffix(currentDriveId)}`);
       es.addEventListener("connected", () => {
-        setStatus("live", lastVersion !== null ? `Live · v${lastVersion}` : "Live");
+        const { label, title } = formatLiveStatus(lastVersion);
+        setStatus("live", label, title);
       });
       es.addEventListener("drive-updated", () => {
         trigger("sse");
       });
       es.onerror = () => {
-        setStatus("reconnecting", "Syncing…");
+        setStatus("reconnecting", "Syncing…", "Reconnecting live sync");
       };
     } catch {
       // Fall back to pulse polling seamlessly.
@@ -213,17 +231,16 @@ export function createLiveSync({ onUpdate, statusEl, driveId = getDriveId(), sub
       if (!res.ok) return;
       const pulse = await res.json();
       if (typeof pulse.version === "number") {
-        if (lastVersion !== null && pulse.version !== lastVersion) {
-          lastVersion = pulse.version;
-          setStatus("live", `Live · v${pulse.version}`);
+        const changed = lastVersion !== null && pulse.version !== lastVersion;
+        lastVersion = pulse.version;
+        const { label, title } = formatLiveStatus(pulse.version);
+        setStatus("live", label, title);
+        if (changed) {
           await trigger("pulse");
-        } else {
-          lastVersion = pulse.version;
-          setStatus("live", `Live · v${pulse.version}`);
         }
       }
     } catch {
-      setStatus("reconnecting", "Offline…");
+      setStatus("reconnecting", "Offline…", "Connection interrupted");
     }
   }
 
