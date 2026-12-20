@@ -143,6 +143,7 @@ export function buildPublicRelay(drive, extras = {}) {
     version: drive.version ?? 0,
     updatedAt: drive.updatedAt ?? null,
     ngoProfile: structuredClone(drive.ngoProfile || defaultNgoProfile()),
+    meetingPoints: structuredClone(drive.meetingPoints ?? []),
     needs,
     stats: {
       waitingKits: needs.waitingCount,

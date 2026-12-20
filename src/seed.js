@@ -4,6 +4,8 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   BatchWriteCommand,
+  DeleteCommand,
+  GetCommand,
   PutCommand,
   QueryCommand,
   ScanCommand,
@@ -191,6 +193,96 @@ export async function seedDrive(options = {}) {
       );
       operators[op.actorId] = { role: op.role, label: op.label, pass };
     }
+
+    // Seed or rotate Platform Admin pass without wiping other drives.
+    const existingAdminOpResp = await docClient.send(
+      new GetCommand({
+        TableName: tableName,
+        Key: { pk: "PLATFORM", sk: "OP#admin-1" },
+        ConsistentRead: true,
+      }),
+    );
+    const oldAdminDigest = existingAdminOpResp?.Item?.passDigest;
+    const existingAdminPass = typeof existingOperators?.["admin-1"]?.pass === "string"
+      ? existingOperators["admin-1"].pass
+      : "";
+    const adminPass = existingAdminPass || generatePass();
+    const adminDigest = hashPass(adminPass, options.pepper);
+
+    if (oldAdminDigest && oldAdminDigest !== adminDigest) {
+      await docClient.send(
+        new DeleteCommand({
+          TableName: tableName,
+          Key: { pk: `PASS#${oldAdminDigest}`, sk: "PASS" },
+        }),
+      );
+    }
+
+    await docClient.send(
+      new PutCommand({
+        TableName: tableName,
+        Item: {
+          pk: `PASS#${adminDigest}`,
+          sk: "PASS",
+          entityType: "PASS",
+          actorId: "admin-1",
+          role: "admin",
+          driveId: "*",
+          label: "Platform Governance Admin",
+          active: true,
+          updatedAt: now,
+        },
+      }),
+    );
+    await docClient.send(
+      new PutCommand({
+        TableName: tableName,
+        Item: {
+          pk: "PLATFORM",
+          sk: "OP#admin-1",
+          entityType: "PLATFORM_OPERATOR",
+          actorId: "admin-1",
+          role: "admin",
+          label: "Platform Governance Admin",
+          status: "Verified",
+          passDigest: adminDigest,
+          createdAt: existingAdminOpResp?.Item?.createdAt || now,
+          updatedAt: now,
+        },
+      }),
+    );
+    operators["admin-1"] = {
+      role: "admin",
+      label: "Platform Governance Admin",
+      pass: adminPass,
+    };
+
+    await docClient.send(
+      new PutCommand({
+        TableName: tableName,
+        Item: {
+          pk: "REGISTRY",
+          sk: `DRIVE#${driveId}`,
+          entityType: "NGO_REGISTRY",
+          driveId,
+          status: "Verified",
+          orgName: baseDrive.ngoProfile.name,
+          registrationId: baseDrive.ngoProfile.registrationId,
+          verifiedByAuthority: baseDrive.ngoProfile.verifiedBy,
+          coordinatorName: "RaahatSetu Core Desk",
+          contactHint: "Seeded core desk",
+          dropOffLabel: baseDrive.dropOff.label,
+          dropOffAddress: baseDrive.dropOff.address,
+          hours: baseDrive.ngoProfile.hours,
+          meetingPoints: baseDrive.meetingPoints,
+          notes: "Seeded verified anchor drive",
+          verifiedBy: "system-seed",
+          decisionReason: "Core verified drive",
+          createdAt: now,
+          updatedAt: now,
+        },
+      }),
+    );
 
     await docClient.send(
       new PutCommand({

@@ -65,6 +65,11 @@ function createInMemoryDocClient() {
         return {};
       }
 
+      if (name === "DeleteCommand") {
+        store.delete(keyOf(input.Key));
+        return {};
+      }
+
       if (name === "QueryCommand") {
         const pk = input.ExpressionAttributeValues?.[":pk"];
         const prefix = input.ExpressionAttributeValues?.[":prefix"] || "";
@@ -72,7 +77,8 @@ function createInMemoryDocClient() {
         for (const item of store.values()) {
           if (item.pk === pk && item.sk.startsWith(prefix)) items.push(structuredClone(item));
         }
-        return { Items: items };
+        items.sort((a, b) => (input.ScanIndexForward === false ? b.sk.localeCompare(a.sk) : a.sk.localeCompare(b.sk)));
+        return { Items: typeof input.Limit === "number" ? items.slice(0, input.Limit) : items };
       }
 
       if (name === "ScanCommand") {
@@ -103,6 +109,13 @@ function createInMemoryDocClient() {
           if (put.ConditionExpression === "attribute_exists(pk) AND #version = :expectedVersion") {
             const expected = put.ExpressionAttributeValues[":expectedVersion"];
             if (!existing || existing.version !== expected) {
+              reasons.push({ Code: "ConditionalCheckFailed" });
+              failed = true;
+              continue;
+            }
+          } else if (put.ConditionExpression === "attribute_exists(pk) AND #status = :expectedStatus") {
+            const expected = put.ExpressionAttributeValues[":expectedStatus"];
+            if (!existing || existing.status !== expected) {
               reasons.push({ Code: "ConditionalCheckFailed" });
               failed = true;
               continue;
@@ -195,6 +208,7 @@ async function setupLiveHarness(t) {
 
   return {
     base,
+    adminPass: saved["admin-1"].pass,
     deskPass: saved["desk-1"].pass,
     eastPass: saved["mediator-east"].pass,
     westPass: saved["mediator-west"].pass,
@@ -474,4 +488,76 @@ test("real-time relay, donor pledges, household history mapping, and 6-way concu
   const pulse = await (await fetch(`${h.base}/pulse`)).json();
   assert.equal(pulse.version, deskFinal.driveVersion + 1);
   assert.equal(pulse.waitingCount, 0);
+});
+
+test("multi-NGO SSE room isolation, security headers, HPP guard, and Admin live workflow", async (t) => {
+  const h = await setupLiveHarness(t);
+
+  // Register and approve a second verified NGO drive.
+  const ngoApply = await fetch(`${h.base}/drives/apply`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      orgName: "North Shelter Trust",
+      registrationId: "UP/2026/44120",
+      verifiedByAuthority: "State Charity Commissioner",
+      coordinatorName: "Farhan Khan",
+      contactHint: "9810011223",
+      dropOffLabel: "North Civic Center",
+      dropOffAddress: "Gate 1, Ring Road",
+      meetingPoints: ["Bus Stand", "Railway Bridge"],
+    }),
+  });
+  assert.equal(ngoApply.status, 201);
+  const { driveId: ngoB } = await ngoApply.json();
+
+  const approveRes = await fetch(`${h.base}/admin/drives/decision`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${h.adminPass}`, "content-type": "application/json" },
+    body: JSON.stringify({ driveId: ngoB, decision: "approve" }),
+  });
+  const approvedNgoB = await approveRes.json();
+  assert.equal(approveRes.status, 200);
+
+  // Security headers + HPP rejection checks.
+  const healthRes = await fetch(`${h.base}/health`);
+  assert.equal(healthRes.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(healthRes.headers.get("x-frame-options"), "DENY");
+  assert.ok(healthRes.headers.get("content-security-policy")?.includes("default-src 'self'"));
+  assert.equal((await fetch(`${h.base}/needs?drive=winter-demo&drive=${ngoB}`)).status, 400);
+  assert.equal((await fetch(`${h.base}/needs?drive=../etc/passwd`)).status, 400);
+
+  // Open SSE stream for NGO A (winter-demo) and trigger actions on NGO B first, then NGO A.
+  const abort = new AbortController();
+  const sseRes = await fetch(`${h.base}/events?drive=winter-demo`, { signal: abort.signal });
+  assert.equal(sseRes.status, 200);
+  const reader = sseRes.body.getReader();
+  const decoder = new TextDecoder();
+  t.after(async () => {
+    try { await reader.cancel(); } catch {}
+    abort.abort();
+  });
+
+  const firstChunk = decoder.decode((await reader.read()).value);
+  assert.match(firstChunk, /"driveId":"winter-demo"/);
+
+  // Update NGO B (must NOT leak onto winter-demo's SSE stream).
+  const ngoBIntake = await h.postAction(approvedNgoB.pass, "ngob-intake-1", "confirmIntake", {
+    variantId: "blanket",
+    qty: 2,
+  });
+  assert.equal(ngoBIntake.status, 200);
+
+  // Trigger an event on winter-demo; verify the next event on winter-demo belongs strictly to winter-demo.
+  const winterPledge = await fetch(`${h.base}/pledges?drive=winter-demo`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ variantId: "shawl", qty: 1, etaLabel: "4 PM" }),
+  });
+  assert.equal(winterPledge.status, 201);
+
+  const eventChunk = decoder.decode((await reader.read()).value);
+  assert.match(eventChunk, /"driveId":"winter-demo"/);
+  assert.doesNotMatch(eventChunk, new RegExp(ngoB));
+  assert.doesNotMatch(eventChunk, /ngob-intake-1/);
 });
