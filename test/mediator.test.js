@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { createDemoDrive } from "../demo/fixture.js";
 import { createApp } from "../src/app.js";
 import { limits } from "../src/contracts.js";
-import { registerRequest } from "../src/mediator.js";
+import { registerHousehold, registerRequest } from "../src/mediator.js";
 
 const eastActor = { id: "mediator-east", role: "mediator", driveId: "winter-demo" };
 const westActor = { id: "mediator-west", role: "mediator", driveId: "winter-demo" };
@@ -215,4 +215,44 @@ test("shared router allocates after registration and isolates each mediator on G
   const html = await page.text();
   assert.match(html, /Register household/);
   assert.match(html, /Your household tickets/);
+});
+
+test("registerHousehold registers a family profile, rejects duplicates, and links tickets with handoff codes", () => {
+  const drive = createDemoDrive();
+  drive.tickets = [];
+  drive.households = [];
+
+  const hh = registerHousehold(drive, eastActor, {
+    alias: "Family Devi-4",
+    area: "East Gate Lane 2",
+    membersCount: 4,
+    childrenCount: 2,
+    notes: "Elderly grandparent + 2 school children",
+  });
+  assert.deepEqual(hh, { householdId: "HH-001" });
+  assert.equal(drive.households.length, 1);
+
+  assert.throws(
+    () => registerHousehold(drive, eastActor, { alias: "family devi-4", area: "east gate lane 2", membersCount: 4, childrenCount: 1 }),
+    { status: 409, code: "DUPLICATE_HOUSEHOLD" },
+  );
+
+  const before = structuredClone(drive);
+  assert.throws(
+    () => registerRequest(drive, eastActor, { pointId: "east", householdId: "HH-999", lines: [{ variantId: "blanket", qty: 1 }] }),
+    { status: 400, code: "INVALID_INPUT" },
+  );
+  assert.deepEqual(drive, before);
+
+  const req = registerRequest(drive, eastActor, {
+    pointId: "east",
+    householdId: "HH-001",
+    lines: [{ variantId: "blanket", qty: 1 }, { variantId: "sweater-child-m", qty: 1 }],
+  });
+  assert.equal(req.ticketId, "RQ-001");
+  assert.equal(req.householdId, "HH-001");
+  assert.match(req.handoffCode, /^[A-Z0-9]{4}$/);
+  assert.equal(drive.tickets[0].householdId, "HH-001");
+  assert.equal(drive.tickets[0].householdLabel, "Family Devi-4");
+  assert.equal(drive.tickets[0].handoffCode, req.handoffCode);
 });

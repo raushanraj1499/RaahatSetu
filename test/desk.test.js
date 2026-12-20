@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createDemoDrive } from "../demo/fixture.js";
 import { limits } from "../src/contracts.js";
 import { applyDeskAction } from "../src/desk.js";
+import { buildPublicRelay } from "../src/matching.js";
 
 const deskActor = { id: "desk-demo", role: "desk", driveId: "winter-demo" };
 
@@ -364,6 +365,39 @@ test("cancelTicket rejects a Delivered ticket without changing the draft", () =>
   assert.deepEqual(draft, before);
 });
 
+test("recordDelivery verifies optional handoffCode, and clearPledge / updateNgoProfile / buildPublicRelay work cleanly", () => {
+  const { draft, ticket } = readyTicket();
+  ticket.handoffCode = "K9M4";
+
+  assert.throws(
+    () => applyDeskAction(draft, deskActor, "recordDelivery", { ticketId: ticket.id, handoffCode: "XXXX" }),
+    { status: 409, code: "INVALID_TRANSITION" },
+  );
+  assert.equal(ticket.status, "Ready");
+
+  const delivered = applyDeskAction(draft, deskActor, "recordDelivery", { ticketId: ticket.id, handoffCode: "k9m4" });
+  assert.deepEqual(delivered, { ticketId: ticket.id });
+  assert.equal(ticket.status, "Delivered");
+
+  draft.pledges = [{ id: "PLG-001", variantId: "sweater-child-m", qty: 1, etaLabel: "Today 5 PM", status: "Incoming" }];
+  assert.deepEqual(applyDeskAction(draft, deskActor, "clearPledge", { pledgeId: "PLG-001" }), { pledgeId: "PLG-001" });
+  assert.equal(draft.pledges[0].status, "Cleared");
+
+  const updatedNgo = applyDeskAction(draft, deskActor, "updateNgoProfile", {
+    name: "Seva Winter Collective",
+    registrationId: "NGO-2026-881",
+    hours: "8 AM - 8 PM",
+  });
+  assert.deepEqual(updatedNgo, { registrationId: "NGO-2026-881" });
+
+  const relay = buildPublicRelay(draft, { verifiedMediatorsCount: 3 });
+  assert.equal(relay.ngoProfile.name, "Seva Winter Collective");
+  assert.equal(relay.stats.deliveredKits, 1);
+  assert.equal(relay.stats.verifiedMediatorsCount, 3);
+  assert.equal("tickets" in relay, false);
+  assert.equal("stock" in relay, false);
+});
+
 test("cancelTicket leaves the full draft unchanged if a later stock line is missing", () => {
   const { draft, ticket } = readyTicket();
   delete draft.stock["sweater-child-m"];
@@ -374,4 +408,37 @@ test("cancelTicket leaves the full draft unchanged if a later stock line is miss
     { status: 409, code: "INVALID_TRANSITION" },
   );
   assert.deepEqual(draft, before);
+});
+
+test("recordDelivery verifies optional handoffCode, and clearPledge / updateNgoProfile / buildPublicRelay work cleanly", () => {
+  const { draft, ticket } = readyTicket();
+  ticket.handoffCode = "K9M4";
+
+  assert.throws(
+    () => applyDeskAction(draft, deskActor, "recordDelivery", { ticketId: ticket.id, handoffCode: "XXXX" }),
+    { status: 409, code: "INVALID_TRANSITION" },
+  );
+  assert.equal(ticket.status, "Ready");
+
+  const delivered = applyDeskAction(draft, deskActor, "recordDelivery", { ticketId: ticket.id, handoffCode: "k9m4" });
+  assert.deepEqual(delivered, { ticketId: ticket.id });
+  assert.equal(ticket.status, "Delivered");
+
+  draft.pledges = [{ id: "PLG-001", variantId: "sweater-child-m", qty: 1, etaLabel: "Today 5 PM", status: "Incoming" }];
+  assert.deepEqual(applyDeskAction(draft, deskActor, "clearPledge", { pledgeId: "PLG-001" }), { pledgeId: "PLG-001" });
+  assert.equal(draft.pledges[0].status, "Cleared");
+
+  const updatedNgo = applyDeskAction(draft, deskActor, "updateNgoProfile", {
+    name: "Seva Winter Collective",
+    registrationId: "NGO-2026-881",
+    hours: "8 AM - 8 PM",
+  });
+  assert.deepEqual(updatedNgo, { registrationId: "NGO-2026-881" });
+
+  const relay = buildPublicRelay(draft, { verifiedMediatorsCount: 3 });
+  assert.equal(relay.ngoProfile.name, "Seva Winter Collective");
+  assert.equal(relay.stats.deliveredKits, 1);
+  assert.equal(relay.stats.verifiedMediatorsCount, 3);
+  assert.equal("tickets" in relay, false);
+  assert.equal("stock" in relay, false);
 });
