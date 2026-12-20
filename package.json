@@ -9,6 +9,7 @@
   "scripts": {
     "start": "node src/server.js",
     "seed": "node src/seed.js",
+    "seed:demo": "node src/seed.js --realistic --reuse-passes",
     "test": "node --test"
   },
   "dependencies": {

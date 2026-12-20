@@ -44,7 +44,7 @@ Seed a fresh rehearsal drive (stores SHA-256 pass digests + `OP#` verification r
 npm run seed
 ```
 
-Optional `seed` flags: `--with-tickets`, `--reuse-passes`, `--table <name>`, `--drive-id <id>`, `--region <region>`, `--profile <profile>`.
+Optional `seed` flags: `--realistic` (populated Indian multi-NGO demo across New Delhi, Jaipur, Lucknow, Patna & Kanpur, or run `npm run seed:demo`), `--with-tickets`, `--reuse-passes`, `--table <name>`, `--drive-id <id>`, `--region <region>`, `--profile <profile>`.
 
 Start locally against DynamoDB:
 
