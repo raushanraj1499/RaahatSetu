@@ -32,6 +32,53 @@ function readyTicket() {
   return { draft, ticket };
 }
 
+function assertStockEquation(draft) {
+  const heldByVariant = new Map();
+  for (const ticket of draft.tickets) {
+    if (ticket.status !== "Reserved" && ticket.status !== "Ready") continue;
+    for (const { variantId, qty } of ticket.lines) {
+      heldByVariant.set(variantId, (heldByVariant.get(variantId) ?? 0) + qty);
+    }
+  }
+  for (const [variantId, { received, available, delivered }] of Object.entries(draft.stock)) {
+    const held = heldByVariant.get(variantId) ?? 0;
+    assert.equal(received, available + held + delivered, variantId);
+  }
+}
+
+test("desk handoff conserves stock when one mixed kit is delivered and another is returned", () => {
+  const { draft, ticket: deliveryTicket } = reservedTicket();
+  const returnTicket = draft.tickets[1];
+  // Reserve the second kit with one more sweater so both kits hold the same variant.
+  const sweater = draft.stock["sweater-child-m"];
+  sweater.received += 1;
+  sweater.available += 1;
+  for (const { variantId, qty } of returnTicket.lines) {
+    draft.stock[variantId].available -= qty;
+  }
+  returnTicket.status = "Ready";
+  assertStockEquation(draft);
+
+  const stockBeforePacking = structuredClone(draft.stock);
+  const deliveryPayload = { ticketId: deliveryTicket.id };
+  applyDeskAction(draft, deskActor, "markPacked", deliveryPayload);
+  assert.equal(deliveryTicket.status, "Ready");
+  assert.deepEqual(draft.stock, stockBeforePacking);
+  assertStockEquation(draft);
+
+  applyDeskAction(draft, deskActor, "recordDelivery", deliveryPayload);
+  assert.equal(deliveryTicket.status, "Delivered");
+  assert.equal(returnTicket.status, "Ready");
+  assert.deepEqual(sweater, { received: 2, available: 0, delivered: 1 });
+  assertStockEquation(draft);
+
+  applyDeskAction(draft, deskActor, "cancelTicket", { ticketId: returnTicket.id, returnCounted: true });
+  assert.equal(returnTicket.status, "Cancelled");
+  assert.equal(deliveryTicket.status, "Delivered");
+  assert.deepEqual(sweater, { received: 2, available: 1, delivered: 1 });
+  assertStockEquation(draft);
+});
+
 test("the Waiting fixture holds no stock", () => {
   const { draft, ticket } = waitingTicket();
 

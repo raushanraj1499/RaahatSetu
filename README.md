@@ -21,7 +21,22 @@ npm ci
 npm test
 ```
 
-`npm test` runs **61 offline unit, concurrency, security, and end-to-end tests** (covering multi-NGO approval race handling, atomic NGO suspension lockout, cross-tenant pass isolation, SSE room isolation, HTTP parameter pollution / CSP / header hardening, idempotent operation replay, 6-way concurrent race writes, household history mapping, and handoff codes) using isolated fixtures and an in-memory DynamoDB double.
+`npm test` runs offline unit, concurrency, security, and end-to-end tests using isolated fixtures and an in-memory DynamoDB double. Coverage includes NGO approval and suspension, tenant isolation for operator passes and SSE, HTTP request handling and security headers, idempotent replay, concurrent writes, household history, handoff codes, partial delivery, and batch intake.
+
+### NGO desk local check (Task 9)
+
+Task 9 was verified against the sample desk at revision `574b62f` plus the Task 9 regression test. At that point, `npm test` passed 53 tests with zero failures. The regression runs both workflows through `applyDeskAction` and checks the stock equation after each action.
+
+The sample desk displayed all five ticket statuses and showed the item, size, unit, and quantity for each kit line. These browser results were recorded using synthetic data before the live desk hookup.
+
+| Action | Observed result |
+| --- | --- |
+| Mark RQ-001 packed | `Reserved` → `Ready`. All stock counts stayed the same. |
+| Record delivery for RQ-001 | `Ready` → `Delivered`. One blanket, one pair of socks, and one child-M sweater moved from held to delivered. |
+| Try to return RQ-003 without checking the confirmation | The ticket stayed `Ready` and all stock counts stayed the same. |
+| Confirm the count and return RQ-003 | `Ready` → `Cancelled`. One adult-M sweater and two pairs of socks moved from held to available. |
+
+After each action, all seven variants satisfied `received = available + held on Reserved and Ready tickets + delivered`. RQ-001 and RQ-003 had no handoff controls after reaching their final statuses.
 
 ## AWS DynamoDB setup & seeding
 
