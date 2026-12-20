@@ -202,7 +202,7 @@ textarea {
   transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease, color 140ms ease;
 }
 
-input,
+input:not([type="checkbox"]):not([type="radio"]),
 select,
 textarea {
   color: var(--text);
@@ -212,6 +212,18 @@ textarea {
   padding: 0.5rem 0.65rem;
   min-height: 2.55rem;
   width: 100%;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  width: 1.05rem;
+  height: 1.05rem;
+  min-height: 1.05rem;
+  padding: 0;
+  margin: 0;
+  accent-color: var(--accent);
+  flex: 0 0 auto;
+  cursor: pointer;
 }
 
 button {
