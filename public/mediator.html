@@ -18,6 +18,7 @@
       border-radius: 12px;
       padding: 1rem 1.1rem;
       margin-bottom: 1rem;
+      box-shadow: var(--shadow-sm);
     }
     .card h2 { font-size: 1.05rem; margin: 0 0 0.45rem; }
     .card-accent { border-color: #225e58; background: #f1f7f5; }
@@ -159,7 +160,10 @@
     <section id="tickets-card" class="card" aria-label="Your submitted tickets" hidden>
       <div class="ticket-head">
         <h2>Your household tickets</h2>
-        <span id="ticket-count" class="pill pill-delivered">0 tickets</span>
+        <div style="display: flex; flex-wrap: wrap; gap: 0.4rem;">
+          <span id="ready-count" class="pill pill-ready" hidden>0 ready</span>
+          <span id="ticket-count" class="pill pill-delivered">0 tickets</span>
+        </div>
       </div>
       <p class="meta">Only tickets registered with your mediator pass appear here.</p>
       <div id="tickets-list"></div>
@@ -191,6 +195,7 @@
     const addLineBtn = document.getElementById("add-line-btn");
     const submitBtn = document.getElementById("submit-btn");
     const ticketsCard = document.getElementById("tickets-card");
+    const readyCount = document.getElementById("ready-count");
     const ticketCount = document.getElementById("ticket-count");
     const ticketsList = document.getElementById("tickets-list");
 
@@ -348,6 +353,13 @@
       const byVariant = new Map((workState?.catalog || []).map((v) => [v.id, v]));
       const byPoint = new Map((workState?.meetingPoints || []).map((p) => [p.id, p.label]));
 
+      const ready = tickets.filter((t) => t.status === "Ready").length;
+      if (ready > 0) {
+        readyCount.textContent = `${ready} ready to notify`;
+        readyCount.hidden = false;
+      } else {
+        readyCount.hidden = true;
+      }
       ticketCount.textContent = `${tickets.length} ${tickets.length === 1 ? "ticket" : "tickets"}`;
       ticketsList.replaceChildren();
 
