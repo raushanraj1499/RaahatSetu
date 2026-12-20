@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { GetCommand } from "@aws-sdk/lib-dynamodb";
 import { createApp } from "../src/app.js";
 import { applyDeskAction } from "../src/desk.js";
 import { createPlatform } from "../src/platform.js";
@@ -159,20 +160,22 @@ function assertStockInvariant(work) {
 
 async function setupLiveHarness(t) {
   const docClient = createInMemoryDocClient();
+  const tableName = "e2e-table";
+  const driveId = "winter-demo";
   const tempDir = mkdtempSync(join(tmpdir(), "raahatsetu-e2e-"));
   t.after(() => rmSync(tempDir, { recursive: true, force: true }));
   const passesPath = join(tempDir, "local-passes.json");
 
   await seedDrive({
     docClient,
-    tableName: "e2e-table",
-    driveId: "winter-demo",
+    tableName,
+    driveId,
     withTickets: false,
     passesOutPath: passesPath,
   });
 
   const saved = JSON.parse(readFileSync(passesPath, "utf8")).operators;
-  const svc = createPlatform({ docClient, tableName: "e2e-table", driveId: "winter-demo" });
+  const svc = createPlatform({ docClient, tableName, driveId });
   const server = createApp(svc).listen(0, "127.0.0.1");
   t.after(() => new Promise((resolve) => {
     server.closeAllConnections?.();
@@ -206,6 +209,15 @@ async function setupLiveHarness(t) {
     return { status: res.status, body: await res.json() };
   }
 
+  async function readDriveRecord() {
+    const { Item } = await docClient.send(new GetCommand({
+      TableName: tableName,
+      Key: { pk: `DRIVE#${driveId}`, sk: "DRIVE" },
+      ConsistentRead: true,
+    }));
+    return Item;
+  }
+
   return {
     base,
     adminPass: saved["admin-1"].pass,
@@ -215,8 +227,58 @@ async function setupLiveHarness(t) {
     postAction,
     getWork,
     getNeeds,
+    readDriveRecord,
   };
 }
+
+test("Task 14: a mixed mediator request matches the refreshed desk and stored drive record", async (t) => {
+  const h = await setupLiveHarness(t);
+  const deskBefore = await h.getWork(h.deskPass);
+  assert.equal(deskBefore.status, 200);
+  assert.deepEqual(deskBefore.body.tickets, []);
+  assert.equal(deskBefore.body.stock["sweater-child-m"].available, 0);
+
+  const lines = [
+    { variantId: "blanket", qty: 2 },
+    { variantId: "socks", qty: 1 },
+    { variantId: "sweater-child-m", qty: 1 },
+  ];
+  const registration = await h.postAction(h.eastPass, "task14-mixed-kit", "registerRequest", {
+    pointId: "east",
+    lines,
+  });
+  assert.equal(registration.status, 200);
+  const { ticketId } = registration.body.result;
+  assert.equal(ticketId, "RQ-001");
+
+  const [mediator, deskReloaded, stored] = await Promise.all([
+    h.getWork(h.eastPass),
+    h.getWork(h.deskPass),
+    h.readDriveRecord(),
+  ]);
+  assert.equal(mediator.status, 200);
+  assert.equal(mediator.body.role, "mediator");
+  assert.equal(deskReloaded.status, 200);
+  assert.equal(deskReloaded.body.role, "desk");
+  assert.equal(stored.version, deskBefore.body.driveVersion + 1);
+  assert.equal(mediator.body.driveVersion, stored.version);
+  assert.equal(deskReloaded.body.driveVersion, stored.version);
+
+  for (const work of [mediator.body, deskReloaded.body, stored]) {
+    const ticket = work.tickets.find(({ id }) => id === ticketId);
+    assert.ok(ticket, `Ticket is missing from ${work.role ?? "the stored drive record"}`);
+    assert.equal(ticket.mediatorId, "mediator-east");
+    assert.equal(ticket.status, "Waiting");
+    assert.equal(ticket.pointId, "east");
+    assert.equal(work.meetingPoints.find(({ id }) => id === ticket.pointId)?.label, "East gate");
+    assert.deepEqual(ticket.lines, lines);
+    assert.deepEqual(ticket.lines.map(({ variantId }) => work.catalog.find(({ id }) => id === variantId)), [
+      { id: "blanket", name: "Blanket", size: "standard", unit: "piece" },
+      { id: "socks", name: "Socks", size: "standard", unit: "pair" },
+      { id: "sweater-child-m", name: "Sweater", size: "child-M", unit: "piece" },
+    ]);
+  }
+});
 
 test("end-to-end two-household donor, mediator, intake, pack, delivery, and new variant flow", async (t) => {
   const h = await setupLiveHarness(t);
