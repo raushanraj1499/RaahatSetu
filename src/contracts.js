@@ -8,6 +8,7 @@ export const extendedLimits = Object.freeze({
   pendingNgos: 30,
   mediatorsPerDrive: 30,
   auditEntries: 50,
+  massDrives: 25,
 });
 
 export const driveStatuses = Object.freeze([
@@ -36,6 +37,7 @@ export const actionRoles = Object.freeze({
   markPacked: "desk",
   recordDelivery: "desk",
   deliverPartial: "desk",
+  recordMassDistribution: "desk",
   cancelTicket: "desk",
   clearPledge: "desk",
   updateNgoProfile: "desk",

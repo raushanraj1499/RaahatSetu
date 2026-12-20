@@ -136,6 +136,7 @@ export async function seedDrive(options = {}) {
     baseDrive.ngoProfile = defaultNgoProfile();
     baseDrive.households = [];
     baseDrive.pledges = [];
+    baseDrive.massDrives = [];
     baseDrive.activity = [];
     if (!withTickets) {
       baseDrive.tickets = [];
@@ -362,12 +363,12 @@ function buildRealisticIndiaDrives(baseNowIso) {
     ],
     catalog: delhiCatalog,
     stock: {
-      blanket: { received: 9, available: 3, delivered: 4 },
+      blanket: { received: 34, available: 3, delivered: 29 },
       shawl: { received: 5, available: 2, delivered: 2 },
       "sweater-child-m": { received: 2, available: 0, delivered: 1 },
       "sweater-adult-m": { received: 4, available: 2, delivered: 2 },
       "jacket-adult-m": { received: 3, available: 1, delivered: 1 },
-      socks: { received: 5, available: 2, delivered: 2 },
+      socks: { received: 35, available: 2, delivered: 32 },
       gloves: { received: 6, available: 3, delivered: 2 },
       "muffler-std": { received: 1, available: 0, delivered: 1 },
     },
@@ -536,7 +537,24 @@ function buildRealisticIndiaDrives(baseNowIso) {
         createdAt: ago(8),
       },
     ],
+    massDrives: [
+      {
+        id: "CMP-001",
+        location: "Sarai Kale Khan Rain Basera (Walk-in Camp)",
+        sponsorNote: "Tata Trusts Winter Grant (CSR Bulk Purchase)",
+        source: "funded_procurement",
+        recipientsCount: 45,
+        totalUnits: 55,
+        lines: [
+          { variantId: "blanket", qty: 25 },
+          { variantId: "socks", qty: 30 },
+        ],
+        recordedBy: "desk-1",
+        at: ago(135),
+      },
+    ],
     activity: [
+      { id: "evt-8", at: ago(135), actorRole: "desk", type: "recordMassDistribution", summary: "NGO held mass camp drive CMP-001 at Sarai Kale Khan Rain Basera (55 units for ~45 people)" },
       { id: "evt-9", at: ago(95), actorRole: "desk", type: "recordDelivery", summary: "NGO desk confirmed handoff of kit RQ-001 (Kamla Devi Family)" },
       { id: "evt-10", at: ago(70), actorRole: "desk", type: "recordDelivery", summary: "NGO desk confirmed handoff of kit RQ-002 (Salim Ansari Family)" },
       { id: "evt-11", at: ago(52), actorRole: "desk", type: "markPacked", summary: "NGO desk packed kit RQ-003 (Ready at Nizamuddin Basti Gate)" },
@@ -583,7 +601,7 @@ function buildRealisticIndiaDrives(baseNowIso) {
     catalog: starterCatalog(),
     stock: {
       blanket: { received: 4, available: 1, delivered: 3 },
-      shawl: { received: 3, available: 1, delivered: 2 },
+      shawl: { received: 18, available: 1, delivered: 17 },
       "sweater-child-m": { received: 1, available: 1, delivered: 0 },
       "sweater-adult-m": { received: 2, available: 1, delivered: 1 },
       "jacket-adult-m": { received: 1, available: 1, delivered: 0 },
@@ -609,7 +627,21 @@ function buildRealisticIndiaDrives(baseNowIso) {
     pledges: [
       { id: "PLG-001", variantId: "gloves", qty: 12, etaLabel: "Today 6:30 PM · Malviya Nagar Youth", status: "Incoming", createdAt: ago(14) },
     ],
+    massDrives: [
+      {
+        id: "CMP-001",
+        location: "SMS Hospital Gate 2 Shelter Camp",
+        sponsorNote: "Jaipur Textile Chamber Sponsorship",
+        source: "funded_procurement",
+        recipientsCount: 20,
+        totalUnits: 15,
+        lines: [{ variantId: "shawl", qty: 15 }],
+        recordedBy: "desk-1",
+        at: ago(150),
+      },
+    ],
     activity: [
+      { id: "evt-2", at: ago(150), actorRole: "desk", type: "recordMassDistribution", summary: "NGO held mass camp drive CMP-001 at SMS Hospital Gate 2 Shelter Camp (15 units for ~20 people)" },
       { id: "evt-3", at: ago(120), actorRole: "desk", type: "recordDelivery", summary: "NGO desk confirmed handoff of kit RQ-001 (Bhanwar Lal Family)" },
       { id: "evt-4", at: ago(65), actorRole: "mediator", type: "registerRequest", summary: "Mediator logged kit RQ-002 for HH-002" },
       { id: "evt-5", at: ago(14), actorRole: "donor", type: "pledgeDropoff", summary: "Donor pledged 12 x Gloves (standard) (Today 6:30 PM · Malviya Nagar Youth)" },

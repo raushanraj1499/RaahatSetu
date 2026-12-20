@@ -226,6 +226,35 @@
           <div id="batch-intake-rows" class="form-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 0.55rem;"></div>
           <p class="meta form-message" role="status" style="margin-top: 0.45rem;"></p>
         </form>
+
+        <form id="mass-drive-form" class="card" style="margin-top: 1rem;" aria-labelledby="mass-drive-heading">
+          <div class="ticket-header" style="margin-bottom: 0.45rem;">
+            <div>
+              <h3 id="mass-drive-heading" style="margin: 0;">Mass Camp Distribution (NGO-Hosted Location · No Code Required)</h3>
+              <p class="meta">Log bulk items bought with org/CSR funds or unreserved stock handed directly to walk-in beneficiaries at an NGO shelter camp.</p>
+            </div>
+            <button type="submit" class="btn-primary btn-sm">Record mass camp drive</button>
+          </div>
+          <div class="fields" style="margin-bottom: 0.65rem;">
+            <label class="field">Allocated camp / venue
+              <input name="location" maxlength="80" required placeholder="e.g. Sarai Kale Khan Rain Basera">
+            </label>
+            <label class="field">Org / funder source
+              <input name="sponsorNote" maxlength="96" placeholder="e.g. Rotary / CSR Winter Fund">
+            </label>
+            <label class="field" style="max-width: 11rem;">Walk-in people served
+              <input name="recipientsCount" type="number" min="1" max="10000" step="1" required placeholder="e.g. 45">
+            </label>
+            <label class="field">Inventory mode
+              <select name="source">
+                <option value="funded_procurement">Funded bulk purchase (received + delivered at camp)</option>
+                <option value="available">Use unreserved warehouse stock (available only)</option>
+              </select>
+            </label>
+          </div>
+          <div id="mass-drive-rows" class="form-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 0.55rem;"></div>
+          <p class="meta form-message" role="status" style="margin-top: 0.45rem;"></p>
+        </form>
       </section>
 
       <section id="panel-relay" hidden>
@@ -241,6 +270,12 @@
             <ul id="desk-timeline" class="timeline"></ul>
           </article>
         </div>
+
+        <section class="card">
+          <h2>Mass camp drives (no handoff code)</h2>
+          <p class="meta" style="margin-bottom: 0.65rem;">Walk-in distributions hosted at NGO-allocated venues alongside household relay deliveries.</p>
+          <div id="desk-mass-list"></div>
+        </section>
 
         <section class="card">
           <h2>Registered households directory</h2>
@@ -572,9 +607,10 @@
         intakeVariant.value = previous;
       }
 
-      const batchContainer = document.querySelector("#batch-intake-rows");
-      if (batchContainer) {
-        batchContainer.replaceChildren();
+      for (const containerId of ["#batch-intake-rows", "#mass-drive-rows"]) {
+        const container = document.querySelector(containerId);
+        if (!container) continue;
+        container.replaceChildren();
         for (const variant of catalog) {
           const label = document.createElement("label");
           label.className = "field";
@@ -586,7 +622,7 @@
           input.placeholder = "0";
           input.dataset.variantId = variant.id;
           label.append(input);
-          batchContainer.append(label);
+          container.append(label);
         }
       }
     }
@@ -854,6 +890,40 @@
 
       renderTimeline(deskTimeline, workState.activity || []);
 
+      const deskMassList = document.querySelector("#desk-mass-list");
+      if (deskMassList) {
+        const camps = [...(workState.massDrives || [])].reverse();
+        deskMassList.replaceChildren();
+        if (camps.length === 0) {
+          const empty = document.createElement("p");
+          empty.className = "meta";
+          empty.textContent = "No mass camp distributions recorded yet. Log funded or walk-in camp drives in Stock & Catalog.";
+          deskMassList.append(empty);
+        } else {
+          for (const camp of camps) {
+            const card = document.createElement("div");
+            card.className = "op-card";
+            const title = document.createElement("strong");
+            title.textContent = `${camp.id} · ${camp.location}`;
+            const badge = document.createElement("span");
+            badge.className = "pill pill-delivered";
+            badge.style.marginLeft = "0.5rem";
+            badge.textContent = `${camp.totalUnits} units · ~${camp.recipientsCount} people`;
+            const head = document.createElement("div");
+            head.append(title, badge);
+            const itemsText = (camp.lines || []).map((l) => {
+              const v = byId.get(l.variantId);
+              return v ? `${l.qty} x ${v.name} (${v.size})` : `${l.qty} x ${l.variantId}`;
+            }).join(", ");
+            const meta = document.createElement("p");
+            meta.className = "meta";
+            meta.textContent = `${camp.sponsorNote || "Direct NGO camp"} (${camp.source === "available" ? "From available stock" : "Funded bulk purchase"}) · ${itemsText}`;
+            card.append(head, meta);
+            deskMassList.append(card);
+          }
+        }
+      }
+
       const tickets = workState.tickets || [];
       deskHhRows.replaceChildren();
       const households = workState.households || [];
@@ -1067,6 +1137,7 @@
         case "addVariant": return { title: "Catalog item added.", sub: `Receipt ${receipt.operationId} (${id})` };
         case "confirmIntake": return { title: "Intake recorded and stock allocated.", sub: `Receipt ${receipt.operationId} (${id})` };
         case "confirmBatchIntake": return { title: "Bulk drop-off recorded and allocated.", sub: `Receipt ${receipt.operationId}` };
+        case "recordMassDistribution": return { title: `Mass camp drive ${receipt?.result?.campId || ""} recorded.`, sub: `${receipt?.result?.totalUnits ?? 0} units for ~${receipt?.result?.recipientsCount ?? 0} walk-in recipients` };
         case "markPacked": return { title: `Ticket ${id} marked Ready.`, sub: `Receipt ${receipt.operationId}` };
         case "recordDelivery": return { title: `Ticket ${id} marked Delivered.`, sub: `Receipt ${receipt.operationId}` };
         case "deliverPartial": return { title: `Partial handoff recorded for ${id}.`, sub: `Receipt ${receipt.operationId}` };
@@ -1283,6 +1354,37 @@
       if (receipt) {
         for (const input of inputs) input.value = "";
         showFormMessage(batchIntakeForm, `Recorded bulk intake (${receipt.result?.totalUnits ?? 0} total units).`);
+      }
+    });
+
+    const massDriveForm = document.querySelector("#mass-drive-form");
+    massDriveForm?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const fd = new FormData(massDriveForm);
+      const inputs = [...massDriveForm.querySelectorAll("input[data-variant-id]")];
+      const lines = [];
+      for (const input of inputs) {
+        const qty = Number(input.value);
+        if (Number.isSafeInteger(qty) && qty > 0) {
+          lines.push({ variantId: input.dataset.variantId, qty });
+        }
+      }
+      if (lines.length === 0) {
+        showFormMessage(massDriveForm, "Enter at least one item quantity distributed at the camp.", true);
+        return;
+      }
+      const payload = {
+        location: String(fd.get("location") || "").trim(),
+        sponsorNote: String(fd.get("sponsorNote") || "").trim(),
+        recipientsCount: Number(fd.get("recipientsCount")),
+        source: String(fd.get("source") || "funded_procurement"),
+        lines,
+      };
+      const receipt = await runDeskAction("recordMassDistribution", payload, massDriveForm);
+      if (receipt) {
+        massDriveForm.reset();
+        for (const input of inputs) input.value = "";
+        showFormMessage(massDriveForm, `Recorded ${receipt.result?.campId} (${receipt.result?.totalUnits} units at ${payload.location}).`);
       }
     });
 
