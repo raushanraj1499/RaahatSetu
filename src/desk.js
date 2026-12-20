@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { ApiError, defaultNgoProfile, limits, unfinished } from "./contracts.js";
+import { ApiError, defaultNgoProfile, extendedLimits, limits, unfinished } from "./contracts.js";
 import { variantKey } from "./matching.js";
 
 const maxVariantLabelLength = 64;
@@ -215,6 +215,117 @@ function confirmBatchIntake(drive, payload) {
   };
 }
 
+function recordMassDistribution(drive, actor, payload) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new ApiError(400, "INVALID_INPUT", "Supply camp location, recipients count, and distributed items.");
+  }
+  const existingDrives = Array.isArray(drive.massDrives) ? drive.massDrives : [];
+  if (existingDrives.length >= extendedLimits.massDrives) {
+    throw new ApiError(409, "CAPACITY_EXCEEDED", `This drive has reached the ${extendedLimits.massDrives}-camp limit.`);
+  }
+
+  const location = typeof payload.location === "string" ? payload.location.trim() : "";
+  const sponsorNote = typeof payload.sponsorNote === "string" ? payload.sponsorNote.trim() : "";
+  const source = payload.source === "available" ? "available" : "funded_procurement";
+  const recipientsCount = payload.recipientsCount;
+  const lines = payload.lines;
+
+  if (location.length < 3 || location.length > 80) {
+    throw new ApiError(400, "INVALID_INPUT", "Enter allocated camp location (3 to 80 characters).");
+  }
+  if (sponsorNote.length > 96) {
+    throw new ApiError(400, "INVALID_INPUT", "Sponsor / funder note must be 96 characters or less.");
+  }
+  if (!Number.isSafeInteger(recipientsCount) || recipientsCount < 1 || recipientsCount > 10_000) {
+    throw new ApiError(400, "INVALID_INPUT", "Enter walk-in recipients served (1 to 10,000).");
+  }
+  if (!Array.isArray(lines) || lines.length === 0 || lines.length > limits.variants) {
+    throw new ApiError(400, "INVALID_INPUT", "Choose at least one item distributed at the camp.");
+  }
+
+  const seen = new Set();
+  const staged = [];
+  for (const item of lines) {
+    const variantId = item?.variantId;
+    const qty = item?.qty;
+    if (typeof variantId !== "string" || !drive.catalog.some((v) => v.id === variantId) ||
+        !Object.hasOwn(drive.stock, variantId)) {
+      throw new ApiError(400, "INVALID_INPUT", "Choose known catalog items for camp distribution.");
+    }
+    if (seen.has(variantId)) {
+      throw new ApiError(400, "INVALID_INPUT", "Each item variant can appear only once per camp distribution.");
+    }
+    seen.add(variantId);
+    if (!Number.isSafeInteger(qty) || qty <= 0) {
+      throw new ApiError(400, "INVALID_INPUT", "Enter a positive whole quantity for every camp item.");
+    }
+
+    const stock = drive.stock[variantId];
+    if (source === "available") {
+      if (!Number.isSafeInteger(stock.available) || stock.available < qty ||
+          !Number.isSafeInteger(stock.delivered + qty)) {
+        throw new ApiError(409, "INVALID_TRANSITION", "Insufficient unreserved available stock for camp distribution.");
+      }
+      staged.push({
+        variantId,
+        qty,
+        stock,
+        nextReceived: stock.received,
+        nextAvailable: stock.available - qty,
+        nextDelivered: stock.delivered + qty,
+      });
+    } else {
+      if (!Number.isSafeInteger(stock.received + qty) || !Number.isSafeInteger(stock.delivered + qty)) {
+        throw new ApiError(409, "INVALID_TRANSITION", "The resulting stock counts are too large.");
+      }
+      staged.push({
+        variantId,
+        qty,
+        stock,
+        nextReceived: stock.received + qty,
+        nextAvailable: stock.available,
+        nextDelivered: stock.delivered + qty,
+      });
+    }
+  }
+
+  for (const s of staged) {
+    s.stock.received = s.nextReceived;
+    s.stock.available = s.nextAvailable;
+    s.stock.delivered = s.nextDelivered;
+  }
+
+  const nextNum = existingDrives.reduce((max, entry) => {
+    const m = /^CMP-(\d+)$/.exec(entry.id || "");
+    return Math.max(max, m ? Number(m[1]) : 0);
+  }, 0) + 1;
+  const campId = `CMP-${String(nextNum).padStart(3, "0")}`;
+  const totalUnits = staged.reduce((acc, s) => acc + s.qty, 0);
+
+  if (!Array.isArray(drive.massDrives)) {
+    drive.massDrives = [];
+  }
+  drive.massDrives.push({
+    id: campId,
+    location,
+    sponsorNote,
+    source,
+    recipientsCount,
+    totalUnits,
+    lines: staged.map(({ variantId, qty }) => ({ variantId, qty })),
+    recordedBy: actor.id,
+    at: new Date().toISOString(),
+  });
+
+  return {
+    campId,
+    location,
+    recipientsCount,
+    totalUnits,
+    source,
+  };
+}
+
 function clearPledge(drive, payload) {
   const pledgeId = typeof payload?.pledgeId === "string" ? payload.pledgeId.trim() : "";
   if (!pledgeId) {
@@ -295,6 +406,9 @@ export function applyDeskAction(drive, actor, type, payload) {
   }
   if (type === "confirmBatchIntake") {
     return confirmBatchIntake(drive, payload);
+  }
+  if (type === "recordMassDistribution") {
+    return recordMassDistribution(drive, actor, payload);
   }
   if (type === "cancelTicket") {
     return cancelTicket(drive, payload);

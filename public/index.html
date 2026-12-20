@@ -381,7 +381,9 @@
         const stats = data.stats || {};
         kpiWaiting.textContent = String(stats.waitingKits ?? 0);
         kpiActive.textContent = String(stats.activeKits ?? 0);
-        kpiDelivered.textContent = String(stats.deliveredKits ?? 0);
+        kpiDelivered.textContent = stats.massUnitsDelivered > 0
+          ? `${stats.deliveredKits ?? 0} (+${stats.massUnitsDelivered} camp)`
+          : String(stats.deliveredKits ?? 0);
         kpiHouseholds.textContent = String(stats.householdsCount ?? 0);
 
         const helpful = (data.needs?.variants || []).filter((v) => v.additionalKits > 0).length;
