@@ -1079,7 +1079,7 @@
 
     function setControlsDisabled(disabled) {
       actionInFlight = disabled;
-      for (const button of document.querySelectorAll("#desk-workspace button, #retry-pending-btn")) {
+      for (const button of document.querySelectorAll("#desk-workspace button, #pending-card button, #signout-btn")) {
         button.disabled = disabled;
       }
     }
@@ -1107,12 +1107,10 @@
         const body = await response.json().catch(() => null);
         if (!response.ok) {
           const message = body?.error?.message || `Action failed (HTTP ${response.status}).`;
-          if (response.status === 400 || response.status === 409) {
+          if (body?.error?.code && (response.status === 400 || response.status === 409)) {
             savePendingOp(null);
-            refreshPendingBanner();
-          } else {
-            refreshPendingBanner();
           }
+          refreshPendingBanner();
           if (form) showFormMessage(form, message, true);
           showBanner("card-error", message);
           showToast(response.status === 409 ? "warn" : "error", "Could not apply", message);
@@ -1120,6 +1118,9 @@
           return null;
         }
 
+        if (body?.operationId !== op.operationId || body.type !== op.type || !Object.hasOwn(body, "result")) {
+          throw new Error("Missing or unmatched action receipt.");
+        }
         savePendingOp(null);
         refreshPendingBanner();
         const info = describeCommit(body);
@@ -1129,7 +1130,7 @@
         return body;
       } catch {
         refreshPendingBanner();
-        const msg = "Network error while confirming action. Use Retry same action to avoid double-counting.";
+        const msg = "The action could not be confirmed. Use Retry same action to avoid double-counting.";
         if (form) showFormMessage(form, msg, true);
         showBanner("card-warn", msg);
         return null;
@@ -1140,14 +1141,17 @@
 
     function runDeskAction(type, payload, form = null) {
       const existing = loadPendingOp();
-      const sameAction = existing &&
-        existing.type === type &&
-        JSON.stringify(existing.payload) === JSON.stringify(payload);
-      return submitOperation({
-        operationId: sameAction ? existing.operationId : newOperationId("desk"),
-        type,
-        payload,
-      }, form);
+      if (existing) {
+        if (existing.type === type && JSON.stringify(existing.payload) === JSON.stringify(payload)) {
+          return submitOperation(existing, form);
+        }
+        const message = "Retry the pending action before submitting a different one.";
+        refreshPendingBanner();
+        if (form) showFormMessage(form, message, true);
+        showBanner("card-warn", message);
+        return null;
+      }
+      return submitOperation({ operationId: newOperationId("desk"), type, payload }, form);
     }
 
     async function decideOperator(actorId, decision, label) {

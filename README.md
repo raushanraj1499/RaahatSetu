@@ -56,6 +56,20 @@ Zero-quantity intake returned `400 INVALID_INPUT` with “Enter a positive whole
 
 A separate live read confirmed RQ-007 Delivered, RQ-008 Cancelled, and two mufflers received with one available and one delivered. The synthetic variant and both tickets remain on the rehearsal drive.
 
+### NGO desk lost-response retries (Task 12)
+
+On December 20, 2026, all 66 offline tests passed. Headless Chrome checks confirmed that a changed intake quantity or different action could not replace a pending submission, and that the pending action survived reload with its original ID and payload.
+
+The patched desk page ran locally against the deployed Lambda API and its DynamoDB-backed `winter-demo` drive. Each initial response was truncated after the write committed. Retrying after reload returned the saved receipt with the same drive version and stock counts as the initial commit.
+
+| Action | Live receipt operation ID | Version after commit and replay |
+| --- | --- | --- |
+| Intake of one synthetic item | `desk-4db46574f4824fbda612` | v16 |
+| Delivery of RQ-007 | `desk-aabfa66765574633b3ab` | v20 |
+| Counted return of RQ-008 | `desk-593f9302c6f743f6a95f` | v23 |
+
+An identical intake after confirmation received a fresh ID (`desk-cc806e8e3dba47c7bc36`) and advanced the drive to v17. At v23 the synthetic variant had two received, one available, zero held, and one delivered.
+
 ## AWS DynamoDB setup & seeding
 
 All environments share one AWS project in `ap-southeast-2`, backed by one DynamoDB table (`pk` `S`, `sk` `S`, `PAY_PER_REQUEST`). Copy `.env.example` or configure:
