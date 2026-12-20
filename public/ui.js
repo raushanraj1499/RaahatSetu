@@ -1,0 +1,204 @@
+export function mountNav(activePath) {
+  const nav = document.createElement("nav");
+  nav.className = "site-nav";
+  nav.setAttribute("aria-label", "Primary navigation");
+
+  const inner = document.createElement("div");
+  inner.className = "site-nav-inner";
+
+  const brand = document.createElement("a");
+  brand.className = "brand";
+  brand.href = "/";
+  const mark = document.createElement("span");
+  mark.className = "brand-mark";
+  mark.textContent = "R";
+  const brandText = document.createElement("span");
+  brandText.textContent = "RaahatSetu";
+  brand.append(mark, brandText);
+
+  const links = document.createElement("div");
+  links.className = "nav-links";
+  const items = [
+    ["/", "Home"],
+    ["/donor", "Donor"],
+    ["/mediator", "Mediator"],
+    ["/desk", "NGO desk"],
+  ];
+  for (const [href, label] of items) {
+    const a = document.createElement("a");
+    a.href = href;
+    a.textContent = label;
+    if (activePath === href) {
+      a.setAttribute("aria-current", "page");
+    }
+    links.append(a);
+  }
+
+  const right = document.createElement("div");
+  right.className = "nav-right";
+  const livePill = document.createElement("span");
+  livePill.className = "live-pill";
+  livePill.id = "live-sync-pill";
+  livePill.dataset.state = "live";
+  const dot = document.createElement("span");
+  dot.className = "live-dot";
+  const pillText = document.createElement("span");
+  pillText.textContent = "Live";
+  livePill.append(dot, pillText);
+  right.append(livePill);
+
+  inner.append(brand, links, right);
+  nav.append(inner);
+  document.body.prepend(nav);
+
+  let toastStack = document.getElementById("toast-stack");
+  if (!toastStack) {
+    toastStack = document.createElement("div");
+    toastStack.id = "toast-stack";
+    toastStack.className = "toast-stack";
+    toastStack.setAttribute("aria-live", "polite");
+    document.body.append(toastStack);
+  }
+
+  return { livePill, right };
+}
+
+export function showToast(kind, title, detail = "", timeoutMs = 4200) {
+  let stack = document.getElementById("toast-stack");
+  if (!stack) {
+    stack = document.createElement("div");
+    stack.id = "toast-stack";
+    stack.className = "toast-stack";
+    document.body.append(stack);
+  }
+  const toast = document.createElement("div");
+  toast.className = "toast";
+  toast.dataset.kind = kind || "info";
+  const strong = document.createElement("strong");
+  strong.textContent = title;
+  toast.append(strong);
+  if (detail) {
+    const span = document.createElement("span");
+    span.textContent = detail;
+    toast.append(span);
+  }
+  stack.append(toast);
+  setTimeout(() => {
+    toast.remove();
+  }, timeoutMs);
+}
+
+export function formatTime(isoOrDate) {
+  const date = isoOrDate ? new Date(isoOrDate) : new Date();
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+export function renderTimeline(container, activity = []) {
+  container.replaceChildren();
+  if (!Array.isArray(activity) || activity.length === 0) {
+    const empty = document.createElement("li");
+    const text = document.createElement("span");
+    text.className = "meta";
+    text.textContent = "No relay activity recorded yet.";
+    empty.append(text);
+    container.append(empty);
+    return;
+  }
+  for (const entry of activity) {
+    const li = document.createElement("li");
+    const msg = document.createElement("span");
+    msg.textContent = entry.summary || entry.type || "Update";
+    const time = document.createElement("span");
+    time.className = "timeline-time";
+    time.textContent = formatTime(entry.at);
+    li.append(msg, time);
+    container.append(li);
+  }
+}
+
+export function createLiveSync({ onUpdate, statusEl, intervalMs = 3500 }) {
+  let lastVersion = null;
+  let stopped = false;
+  let es = null;
+  let timer = null;
+  let pendingTrigger = false;
+
+  function setStatus(state, label) {
+    if (!statusEl) return;
+    statusEl.dataset.state = state;
+    const textEl = statusEl.querySelector("span:last-child");
+    if (textEl) textEl.textContent = label;
+  }
+
+  async function trigger(reason) {
+    if (stopped || pendingTrigger) return;
+    pendingTrigger = true;
+    try {
+      await onUpdate(reason);
+    } finally {
+      pendingTrigger = false;
+    }
+  }
+
+  function setKnownVersion(version) {
+    if (typeof version === "number") {
+      lastVersion = version;
+      setStatus("live", `Live · v${version}`);
+    }
+  }
+
+  function connectSse() {
+    if (stopped || typeof EventSource === "undefined") return;
+    try {
+      es = new EventSource("/events");
+      es.addEventListener("connected", () => {
+        setStatus("live", lastVersion !== null ? `Live · v${lastVersion}` : "Live");
+      });
+      es.addEventListener("drive-updated", () => {
+        trigger("sse");
+      });
+      es.onerror = () => {
+        setStatus("reconnecting", "Syncing…");
+      };
+    } catch {
+      // Fall back to pulse polling seamlessly.
+    }
+  }
+
+  async function checkPulse() {
+    if (stopped || document.visibilityState === "hidden") return;
+    try {
+      const res = await fetch("/pulse", { cache: "no-store" });
+      if (!res.ok) return;
+      const pulse = await res.json();
+      if (typeof pulse.version === "number") {
+        if (lastVersion !== null && pulse.version !== lastVersion) {
+          lastVersion = pulse.version;
+          setStatus("live", `Live · v${pulse.version}`);
+          await trigger("pulse");
+        } else {
+          lastVersion = pulse.version;
+          setStatus("live", `Live · v${pulse.version}`);
+        }
+      }
+    } catch {
+      setStatus("reconnecting", "Offline…");
+    }
+  }
+
+  connectSse();
+  timer = setInterval(checkPulse, intervalMs);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") checkPulse();
+  });
+
+  return {
+    setKnownVersion,
+    stop() {
+      stopped = true;
+      es?.close();
+      if (timer) clearInterval(timer);
+    },
+  };
+}
