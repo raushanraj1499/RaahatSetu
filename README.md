@@ -1,20 +1,26 @@
-# RaahatSetu team starter
+# RaahatSetu
 
-RaahatSetu helps a donor choose the winter item that would complete a household's kit. This starter provides a running Express app, the shared JSON action envelope, the two-household fixture and a module for each owner.
+RaahatSetu is a real-time winter-relief coordination platform connecting **donors**, **verified field mediators**, and an **NGO desk** around one question: which exact winter item (`name`, `size`, `unit`) completes a waiting household kit at the current stock level—and tracing every donation from household registration to verified physical handoff.
 
-## Run locally
+## Core Capabilities & Screens
 
-From the repository root with Node.js 22 or later:
+- `/` — **Command Hub:** Live drive metrics, verified NGO trust badge, anonymized relay timeline, and a field mediator verification application form (`POST /apply`).
+- `/donor` (`GET /needs`, `GET /relay`, `POST /pledges`) — **Donor Impact & Pledge Relay:** Shows which single item unlocks complete kits, nearest-gap bundles when multiple items are needed, an interactive simulator, and soft drop-off pledges (`I can bring this`) without exposing raw NGO stock counts or household PII.
+- `/mediator` (`GET /work`, `POST /actions`, `POST /apply`) — **Mediator Hub:** Pass sign-in or self-service verification application, **Household Registry & Family History Mapping** (`registerHousehold` + cross-drive past requests/deliveries summary to prevent duplicate claims), 1–6 item kit registration (`registerRequest`), and live `Ready` alerts with 4-character **Handoff Verification Codes**.
+- `/desk` (`GET /work`, `POST /actions`, `POST /operators/decision`) — **NGO Desk Command Center:** 4-tab console for packing & handoff-code delivery confirmation (`markPacked`, `recordDelivery`, `cancelTicket` with `returnCounted: true`), stock & shortage alerts (`confirmIntake`, `addVariant`), incoming donor pledges & household directory (`clearPledge`), and NGO/mediator verification management (approve & issue one-time passes, rotate, suspend, or reactivate).
+- `/pulse` & `/events` — Hybrid real-time sync (Server-Sent Events + visibility-aware lightweight version polling) keeping all tabs synchronized locally and across AWS Lambda Web Function containers.
+- `/health` — Health probe (`{"service":"raahatsetu","status":"up"}`).
+
+## Run & test locally
+
+Requires **Node.js 22 or later**:
 
 ```sh
 npm ci
 npm test
-npm start
 ```
 
-Running these commands uses local files and starts a loopback server. [Local starter](http://127.0.0.1:3000)
-
-The synthetic fixture lives in `demo/fixture.js`. Tests use isolated copies and injected services. The team’s first cloud milestone is a real mediator request visible to the NGO desk after refresh.
+`npm test` runs **60 offline unit, concurrency, and end-to-end tests** (including 6-way concurrent race handling, idempotent operation replay, operator pass revocation, SSE relay, household history mapping, and handoff code checks) using isolated fixtures and an in-memory DynamoDB double.
 
 ### NGO desk local check (Task 9)
 
@@ -31,22 +37,48 @@ The sample desk displayed all five ticket statuses and showed the item, size, un
 
 After each action, all seven variants satisfied `received = available + held on Reserved and Ready tickets + delivered`. RQ-001 and RQ-003 had no handoff controls after reaching their final statuses.
 
-## AWS setup and seeding (Owner 4)
+## AWS DynamoDB setup & seeding
 
-Configure your AWS CLI session in the project's selected Region (see `.env.example` for default non-secret environment variables):
+All environments share one AWS project in `ap-southeast-2`, backed by one DynamoDB table (`pk` `S`, `sk` `S`, `PAY_PER_REQUEST`). Copy `.env.example` or configure:
 
-- `AWS_REGION` (must match your project's selected Region in AWS Settings)
-- `RAAHATSETU_TABLE` (defaults to `raahatsetu-data`)
-- `RAAHATSETU_DRIVE_ID` (defaults to `winter-demo`)
+- `AWS_REGION` — confirmed project Region (`ap-southeast-2`)
+- `RAAHATSETU_TABLE` — DynamoDB table name (default `raahatsetu-data`)
+- `RAAHATSETU_DRIVE_ID` — active drive ID (default `winter-demo`)
+- `PORT` — local HTTP port (default `3000`)
 
-Seed a fresh rehearsal drive and generate private random operator passes (saved only to the gitignored `local-passes.json`, with SHA-256 digests stored in DynamoDB):
+Create the table once:
+
+```sh
+aws dynamodb create-table --table-name raahatsetu-data --attribute-definitions AttributeName=pk,AttributeType=S AttributeName=sk,AttributeType=S --key-schema AttributeName=pk,KeyType=HASH AttributeName=sk,KeyType=RANGE --billing-mode PAY_PER_REQUEST --region ap-southeast-2
+```
+
+Seed a fresh rehearsal drive (stores SHA-256 pass digests + `OP#` verification records in DynamoDB; saves private passes only to gitignored `local-passes.json`):
 
 ```sh
 npm run seed
 ```
 
-Optional flags:
+Optional `seed` flags: `--with-tickets`, `--reuse-passes`, `--table <name>`, `--drive-id <id>`, `--region <region>`, `--profile <profile>`.
 
-- `--with-tickets`: include the two fixture tickets (`RQ-001`, `RQ-002`) instead of an empty queue
-- `--reuse-passes`: keep existing passes from `local-passes.json` when resetting the drive
-- `--table <name>` / `--drive-id <id>` / `--region <region>` / `--profile <profile>`
+Start locally against DynamoDB:
+
+```sh
+npm start
+```
+
+## Deploying to AWS Lambda Web Functions
+
+Package only runtime files (`src/`, `public/`, `package.json`, `package-lock.json`, and production `node_modules/`) in a clean staging folder such as `deploy/stage/` (gitignored) — never include `local-passes*.json`, `.env*`, `test/`, or `.git/`.
+
+1. Attach `AWSLambdaBasicExecutionRole` and a least-privilege inline policy granting `dynamodb:GetItem`, `dynamodb:BatchGetItem`, `dynamodb:PutItem`, and `dynamodb:Query` on your DynamoDB table ARN to your execution role (`raahatsetu-web-role`).
+2. Deploy with `aws lambda-web deploy` (`HomeRegion`, `ApplicationManaged`, `--entry-point src/server.js`, and non-secret env vars `NODE_ENV=production`, `RAAHATSETU_TABLE`, `RAAHATSETU_DRIVE_ID`).
+3. Verify `/health`, `/donor`, `/mediator`, `/desk`, and an authenticated `POST /actions` round-trip against the live HTTPS endpoint.
+
+## Repository layout
+
+- `src/` — Express app (`app.js`), entry point (`server.js`), contracts (`contracts.js`), matching & relay (`matching.js`), household & request logic (`mediator.js`), desk operations (`desk.js`), DynamoDB platform & verification (`platform.js`), and seed CLI (`seed.js`)
+- `public/` — UI shell (`ui.js`, `style.css`, `favicon.svg`) and screens (`index.html`, `donor.html`, `mediator.html`, `desk.html`)
+- `demo/` — Synthetic demo drive fixture (`fixture.js`)
+- `test/` — Test suites (`starter.test.js`, `matching.test.js`, `mediator.test.js`, `desk.test.js`, `platform.test.js`, `e2e.test.js`)
+
+Never commit `local-passes*.json`, `.env`, `.env.*`, `.aws/`, or `deploy/`.

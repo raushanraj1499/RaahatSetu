@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { ApiError, limits, unfinished } from "./contracts.js";
+import { ApiError, defaultNgoProfile, limits, unfinished } from "./contracts.js";
 import { variantKey } from "./matching.js";
 
 const maxVariantLabelLength = 64;
@@ -80,10 +80,56 @@ function recordDelivery(drive, payload) {
   if (ticket.status !== "Ready") {
     throw new ApiError(409, "INVALID_TRANSITION", "Only Ready tickets can be delivered.");
   }
+  if (typeof payload?.handoffCode === "string" && payload.handoffCode.trim().length > 0) {
+    if (!ticket.handoffCode || payload.handoffCode.trim().toUpperCase() !== ticket.handoffCode) {
+      throw new ApiError(409, "INVALID_TRANSITION", "Handoff verification code does not match this ticket.");
+    }
+  }
 
   addKitToStock(drive, ticket, "delivered", "The kit's stock counts prevent delivery.");
   ticket.status = "Delivered";
   return { ticketId: ticket.id };
+}
+
+function clearPledge(drive, payload) {
+  const pledgeId = typeof payload?.pledgeId === "string" ? payload.pledgeId.trim() : "";
+  if (!pledgeId) {
+    throw new ApiError(400, "INVALID_INPUT", "Supply a pledge ID.");
+  }
+  const pledge = (drive.pledges || []).find((entry) => entry.id === pledgeId);
+  if (!pledge) {
+    throw new ApiError(400, "INVALID_INPUT", "Choose a known pledge.");
+  }
+  if (pledge.status !== "Incoming") {
+    throw new ApiError(409, "INVALID_TRANSITION", "This pledge has already been cleared.");
+  }
+  pledge.status = "Cleared";
+  return { pledgeId: pledge.id };
+}
+
+function updateNgoProfile(drive, actor, payload) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new ApiError(400, "INVALID_INPUT", "Supply NGO verification details.");
+  }
+  const current = drive.ngoProfile || defaultNgoProfile();
+  const name = typeof payload.name === "string" ? payload.name.trim() : current.name;
+  const registrationId = typeof payload.registrationId === "string"
+    ? payload.registrationId.trim()
+    : current.registrationId;
+  const hours = typeof payload.hours === "string" ? payload.hours.trim() : current.hours;
+
+  if (!name || name.length > 80 || !registrationId || registrationId.length > 48 || !hours || hours.length > 64) {
+    throw new ApiError(400, "INVALID_INPUT", "Enter valid NGO name, registration ID, and drop-off hours.");
+  }
+
+  drive.ngoProfile = {
+    name,
+    registrationId,
+    verified: true,
+    verifiedBy: actor.id,
+    hours,
+  };
+  return { registrationId };
 }
 
 function cancelTicket(drive, payload) {
@@ -122,6 +168,12 @@ export function applyDeskAction(drive, actor, type, payload) {
   }
   if (type === "cancelTicket") {
     return cancelTicket(drive, payload);
+  }
+  if (type === "clearPledge") {
+    return clearPledge(drive, payload);
+  }
+  if (type === "updateNgoProfile") {
+    return updateNgoProfile(drive, actor, payload);
   }
   if (type !== "confirmIntake") {
     throw unfinished("NGO desk actions");

@@ -3,12 +3,326 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>RaahatSetu · Team starter</title>
+  <title>RaahatSetu · Winter Relief Relay</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
+  <style>
+    .hero { margin-bottom: 1.4rem; }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      padding: 0.22rem 0.72rem;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      border: 1px solid #c6dbd5;
+      color: var(--accent-dark);
+      font-size: 0.82rem;
+      font-weight: 650;
+      margin-bottom: 0.75rem;
+    }
+    .role-card {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      text-decoration: none;
+      color: inherit;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.15rem;
+      box-shadow: var(--shadow-sm);
+      transition: transform 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+    }
+    .role-card:hover {
+      border-color: var(--accent);
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-md);
+    }
+    .role-card.featured {
+      border-color: var(--accent);
+      background: linear-gradient(180deg, #eff7f4 0%, #ffffff 100%);
+    }
+    .role-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+    .role-cta {
+      margin-top: auto;
+      padding-top: 0.35rem;
+      font-size: 0.9rem;
+      font-weight: 650;
+      color: var(--accent);
+    }
+    .trust-grid {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem 1.25rem;
+    }
+    .steps {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.9rem;
+      list-style: none;
+      margin: 0.5rem 0 0;
+      padding: 0;
+    }
+    .step-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 1.5rem;
+      height: 1.5rem;
+      border-radius: 999px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 0.8rem;
+      font-weight: 700;
+      margin-right: 0.4rem;
+    }
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.65rem;
+    }
+    .form-grid .full { grid-column: 1 / -1; }
+    label.field { display: grid; gap: 0.25rem; font-size: 0.88rem; font-weight: 600; }
+    @media (max-width: 780px) {
+      .steps, .form-grid { grid-template-columns: minmax(0, 1fr); }
+    }
+  </style>
 </head>
-<body><main>
-  <h1>RaahatSetu</h1>
-  <p>Winter drive team starter. Open the screen your team is building.</p>
-  <nav><a href="/donor">Donor</a><a href="/mediator">Mediator</a><a href="/desk">NGO desk</a></nav>
-</main></body>
+<body>
+  <main>
+    <header class="hero">
+      <span class="eyebrow">Real-time winter relief relay</span>
+      <h1>RaahatSetu</h1>
+      <p class="lead">Connect donors, verified field mediators, and the NGO desk around one question: which exact item completes a household’s winter kit right now?</p>
+    </header>
+
+    <section class="card card-accent" aria-label="Verified NGO drive">
+      <div class="trust-grid">
+        <div>
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem;">
+            <h2 id="ngo-name" style="margin: 0;">RaahatSetu Winter Relief Collective</h2>
+            <span class="pill pill-verified">Verified NGO</span>
+          </div>
+          <p id="ngo-meta" class="meta">Loading drive verification details…</p>
+        </div>
+        <div style="text-align: right;">
+          <div id="dropoff-title" style="font-weight: 700;">Demo NGO desk</div>
+          <div id="dropoff-sub" class="meta">Fictional campus hall</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="kpi-grid" aria-label="Live drive metrics">
+      <div class="kpi-card is-highlight">
+        <div id="kpi-waiting" class="kpi-value">—</div>
+        <div class="kpi-label">Waiting kits</div>
+      </div>
+      <div class="kpi-card">
+        <div id="kpi-active" class="kpi-value">—</div>
+        <div class="kpi-label">Reserved / Ready bags</div>
+      </div>
+      <div class="kpi-card">
+        <div id="kpi-delivered" class="kpi-value">—</div>
+        <div class="kpi-label">Kits delivered</div>
+      </div>
+      <div class="kpi-card">
+        <div id="kpi-households" class="kpi-value">—</div>
+        <div class="kpi-label">Households mapped</div>
+      </div>
+    </section>
+
+    <nav class="grid-3" style="margin-bottom: 1rem;" aria-label="Choose your screen">
+      <a class="role-card featured" href="/donor">
+        <div class="role-top">
+          <span class="pill pill-good">Public</span>
+          <span id="donor-badge" class="pill pill-info">Live needs</span>
+        </div>
+        <h2>Donor</h2>
+        <p class="meta" style="margin: 0; font-size: 0.92rem;">See which single item unlocks a complete kit today and pledge an incoming drop-off.</p>
+        <span class="role-cta">Open donor impact &rarr;</span>
+      </a>
+
+      <a class="role-card" href="/mediator">
+        <div class="role-top">
+          <span class="pill pill-reserved">Verified pass</span>
+          <span id="mediator-badge" class="pill pill-delivered">Mediators</span>
+        </div>
+        <h2>Mediator</h2>
+        <p class="meta" style="margin: 0; font-size: 0.92rem;">Register households, track family request history, and get notified with handoff codes when bags are ready.</p>
+        <span class="role-cta">Open mediator desk &rarr;</span>
+      </a>
+
+      <a class="role-card" href="/desk">
+        <div class="role-top">
+          <span class="pill pill-waiting">NGO staff</span>
+          <span id="desk-badge" class="pill pill-delivered">Operations</span>
+        </div>
+        <h2>NGO desk</h2>
+        <p class="meta" style="margin: 0; font-size: 0.92rem;">Verify field mediators, record donations, pack reserved kits, and confirm handoffs or counted returns.</p>
+        <span class="role-cta">Open NGO desk &rarr;</span>
+      </a>
+    </nav>
+
+    <section class="grid-2">
+      <article class="card" aria-label="Live relay feed">
+        <div class="role-top" style="margin-bottom: 0.35rem;">
+          <h2 style="margin: 0;">Live relay activity</h2>
+          <span id="home-updated" class="meta">Syncing…</span>
+        </div>
+        <p class="meta" style="margin-bottom: 0.5rem;">Anonymized real-time milestones across donors, mediators, and the NGO desk.</p>
+        <ul id="home-timeline" class="timeline"></ul>
+      </article>
+
+      <article class="card" aria-label="Apply as a field mediator">
+        <h2>Apply as a verified field mediator</h2>
+        <p class="meta" style="margin-bottom: 0.75rem;">Submit your details for NGO desk verification to receive a private mediator pass.</p>
+        <form id="home-apply-form" class="form-grid">
+          <label class="field">Full name
+            <input name="name" maxlength="48" required placeholder="e.g. Asha Volunteer">
+          </label>
+          <label class="field">Community / Org
+            <input name="orgName" maxlength="64" placeholder="e.g. East Ward Youth">
+          </label>
+          <label class="field">Meeting point
+            <select name="pointId" required>
+              <option value="east">East gate</option>
+              <option value="west">West gate</option>
+            </select>
+          </label>
+          <label class="field">Contact hint
+            <input name="contactHint" maxlength="32" required placeholder="e.g. ****4821">
+          </label>
+          <label class="field full">Verification note
+            <input name="note" maxlength="140" placeholder="Area or households you coordinate">
+          </label>
+          <div class="full" style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.65rem;">
+            <button id="home-apply-btn" type="submit" class="btn-primary">Submit verification request</button>
+            <span id="home-apply-msg" class="meta" role="status"></span>
+          </div>
+        </form>
+      </article>
+    </section>
+
+    <section class="card card-muted" aria-label="How the winter drive works">
+      <h2>How the verified relay works</h2>
+      <ol class="steps">
+        <li>
+          <strong><span class="step-num">1</span>Register family &amp; needs</strong>
+          <p class="meta">Verified mediators map households so past deliveries and active kits stay visible.</p>
+        </li>
+        <li>
+          <strong><span class="step-num">2</span>Target urgent gaps</strong>
+          <p class="meta">Donors see exact single-item impacts and pledge incoming drop-offs without exposing stock.</p>
+        </li>
+        <li>
+          <strong><span class="step-num">3</span>Pack &amp; verify handoff</strong>
+          <p class="meta">NGO staff pack reserved kits, share 4-char handoff codes, and record confirmed deliveries.</p>
+        </li>
+      </ol>
+    </section>
+  </main>
+
+  <script type="module">
+    import { createLiveSync, formatTime, mountNav, renderTimeline, showToast } from "/ui.js";
+
+    const { livePill } = mountNav("/");
+    const ngoName = document.getElementById("ngo-name");
+    const ngoMeta = document.getElementById("ngo-meta");
+    const dropOffTitle = document.getElementById("dropoff-title");
+    const dropOffSub = document.getElementById("dropoff-sub");
+    const kpiWaiting = document.getElementById("kpi-waiting");
+    const kpiActive = document.getElementById("kpi-active");
+    const kpiDelivered = document.getElementById("kpi-delivered");
+    const kpiHouseholds = document.getElementById("kpi-households");
+    const donorBadge = document.getElementById("donor-badge");
+    const mediatorBadge = document.getElementById("mediator-badge");
+    const deskBadge = document.getElementById("desk-badge");
+    const homeUpdated = document.getElementById("home-updated");
+    const homeTimeline = document.getElementById("home-timeline");
+    const applyForm = document.getElementById("home-apply-form");
+    const applyBtn = document.getElementById("home-apply-btn");
+    const applyMsg = document.getElementById("home-apply-msg");
+
+    let liveSync = null;
+
+    async function loadRelay() {
+      try {
+        const res = await fetch("/relay", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        liveSync?.setKnownVersion(data.version);
+
+        const ngo = data.ngoProfile || {};
+        ngoName.textContent = ngo.name || "RaahatSetu Winter Relief Collective";
+        ngoMeta.textContent = `Reg: ${ngo.registrationId || "—"} · Verified by ${ngo.verifiedBy || "District Desk"} · Hours: ${ngo.hours || "Daily"}`;
+
+        const dropOff = data.needs?.dropOff || {};
+        dropOffTitle.textContent = dropOff.label || "NGO drop-off";
+        dropOffSub.textContent = dropOff.address || "";
+
+        const stats = data.stats || {};
+        kpiWaiting.textContent = String(stats.waitingKits ?? 0);
+        kpiActive.textContent = String(stats.activeKits ?? 0);
+        kpiDelivered.textContent = String(stats.deliveredKits ?? 0);
+        kpiHouseholds.textContent = String(stats.householdsCount ?? 0);
+
+        const helpful = (data.needs?.variants || []).filter((v) => v.additionalKits > 0).length;
+        donorBadge.textContent = helpful > 0 ? `${helpful} urgent items` : `${stats.waitingKits ?? 0} waiting`;
+        mediatorBadge.textContent = `${stats.verifiedMediatorsCount ?? 2} verified`;
+        deskBadge.textContent = `${stats.incomingPledgesCount ?? 0} pledges`;
+
+        renderTimeline(homeTimeline, data.activity || []);
+        homeUpdated.textContent = `Synced ${formatTime(data.updatedAt || Date.now())}`;
+      } catch {
+        homeUpdated.textContent = "Offline";
+      }
+    }
+
+    applyForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      applyBtn.disabled = true;
+      applyMsg.textContent = "Submitting…";
+      const fd = new FormData(applyForm);
+      try {
+        const res = await fetch("/apply", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            name: String(fd.get("name") || "").trim(),
+            orgName: String(fd.get("orgName") || "").trim(),
+            pointId: String(fd.get("pointId") || ""),
+            contactHint: String(fd.get("contactHint") || "").trim(),
+            note: String(fd.get("note") || "").trim(),
+          }),
+        });
+        const body = await res.json().catch(() => null);
+        if (!res.ok) {
+          const msg = body?.error?.message || `Failed (HTTP ${res.status})`;
+          applyMsg.textContent = msg;
+          showToast("error", "Application rejected", msg);
+          return;
+        }
+        applyForm.reset();
+        const successText = `Application ${body.applicationId} pending NGO desk verification.`;
+        applyMsg.textContent = successText;
+        showToast("info", "Verification request sent", successText);
+      } catch {
+        applyMsg.textContent = "Network error — try again.";
+      } finally {
+        applyBtn.disabled = false;
+      }
+    });
+
+    liveSync = createLiveSync({ onUpdate: loadRelay, statusEl: livePill });
+    loadRelay();
+  </script>
+</body>
 </html>
