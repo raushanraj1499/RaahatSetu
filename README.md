@@ -1,14 +1,15 @@
 # RaahatSetu
 
-RaahatSetu is a real-time winter-relief coordination platform connecting **donors**, **verified field mediators**, and an **NGO desk** around one question: which exact winter item (`name`, `size`, `unit`) completes a waiting household kit at the current stock level—and tracing every donation from household registration to verified physical handoff.
+RaahatSetu is a verified, multi-NGO winter-relief coordination platform connecting **donors**, **verified field mediators**, **NGO desks**, and **Platform Governance Admins** around one question: which exact winter item (`name`, `size`, `unit`) completes a waiting household kit at the current stock level—tracing every donation from verified NGO onboarding and household registration to physical handoff.
 
 ## Core Capabilities & Screens
 
-- `/` — **Command Hub:** Live drive metrics, verified NGO trust badge, anonymized relay timeline, and a field mediator verification application form (`POST /apply`).
-- `/donor` (`GET /needs`, `GET /relay`, `POST /pledges`) — **Donor Impact & Pledge Relay:** Shows which single item unlocks complete kits, nearest-gap bundles when multiple items are needed, an interactive simulator, and soft drop-off pledges (`I can bring this`) without exposing raw NGO stock counts or household PII.
-- `/mediator` (`GET /work`, `POST /actions`, `POST /apply`) — **Mediator Hub:** Pass sign-in or self-service verification application, **Household Registry & Family History Mapping** (`registerHousehold` + cross-drive past requests/deliveries summary to prevent duplicate claims), 1–6 item kit registration (`registerRequest`), and live `Ready` alerts with 4-character **Handoff Verification Codes**.
-- `/desk` (`GET /work`, `POST /actions`, `POST /operators/decision`) — **NGO Desk Command Center:** 4-tab console for packing & handoff-code delivery confirmation (`markPacked`, `recordDelivery`, `cancelTicket` with `returnCounted: true`), stock & shortage alerts (`confirmIntake`, `addVariant`), incoming donor pledges & household directory (`clearPledge`), and NGO/mediator verification management (approve & issue one-time passes, rotate, suspend, or reactivate).
-- `/pulse` & `/events` — Hybrid real-time sync (Server-Sent Events + visibility-aware lightweight version polling) keeping all tabs synchronized locally and across AWS Lambda Web Function containers.
+- `/` (`GET /drives`, `POST /drives/apply`, `POST /apply`, `GET /relay`) — **Command Hub:** Verified NGO drive switcher (`?drive=<id>`), live KPIs, NGO registration/trust badge, anonymized relay timeline, field mediator verification signup, and **Verified NGO Onboarding Request** (`Pending` until approved by Platform Admin).
+- `/donor` (`GET /needs`, `GET /relay`, `POST /pledges`) — **Donor Impact & Pledge Relay:** Drive-scoped single-item impact calculator, nearest-gap bundles, interactive simulator, and soft drop-off pledges (`I can bring this`) without exposing raw NGO stock counts or household PII. Unverified or suspended NGO drives are blocked (`403`).
+- `/mediator` (`GET /work`, `POST /actions`, `POST /apply`) — **Mediator Hub:** Pass sign-in or drive-targeted verification application, **Household Registry & Family History Mapping** (`registerHousehold` + past requests/deliveries summary), 1–6 item kit registration (`registerRequest`), and live `Ready` alerts with 4-character **Handoff Verification Codes**.
+- `/desk` (`GET /work`, `POST /actions`, `POST /operators/decision`) — **NGO Desk Command Center:** Drive-isolated 4-tab console for packing & handoff-code delivery confirmation (`markPacked`, `recordDelivery`, `cancelTicket` with `returnCounted: true`), stock & shortage alerts (`confirmIntake`, `addVariant`), incoming donor pledges & household directory (`clearPledge`), and NGO/mediator verification management.
+- `/admin` (`GET /admin/overview`, `POST /admin/drives/decision`) — **Platform Governance & NGO Verification Console:** Protected strictly for the Platform Admin (`admin-1`) to inspect government/charity registration IDs, approve new NGO drives (atomically provisioning `DRIVE#`, `OP#desk-1`, `PASS#`, and an immutable `PLATFORM` audit entry in DynamoDB), reject unverified applications, suspend compromised NGOs (locking out all drive passes and public access immediately), rotate `desk-1` credentials, and inspect the audit trail.
+- `/pulse` & `/events` — Tenant-isolated hybrid real-time sync (drive-roomed Server-Sent Events with bounded socket limits + visibility-aware lightweight version polling).
 - `/health` — Health probe (`{"service":"raahatsetu","status":"up"}`).
 
 ## Run & test locally
@@ -20,7 +21,22 @@ npm ci
 npm test
 ```
 
-`npm test` runs **59 offline unit, concurrency, and end-to-end tests** (including 6-way concurrent race handling, idempotent operation replay, operator pass revocation, SSE relay, household history mapping, and handoff code checks) using isolated fixtures and an in-memory DynamoDB double.
+`npm test` runs offline unit, concurrency, security, and end-to-end tests using isolated fixtures and an in-memory DynamoDB double. Coverage includes NGO approval and suspension, tenant isolation for operator passes and SSE, HTTP request handling and security headers, idempotent replay, concurrent writes, household history, handoff codes, partial delivery, and batch intake.
+
+### NGO desk local check (Task 9)
+
+Task 9 was verified against the sample desk at revision `574b62f` plus the Task 9 regression test. At that point, `npm test` passed 53 tests with zero failures. The regression runs both workflows through `applyDeskAction` and checks the stock equation after each action.
+
+The sample desk displayed all five ticket statuses and showed the item, size, unit, and quantity for each kit line. These browser results were recorded using synthetic data before the live desk hookup.
+
+| Action | Observed result |
+| --- | --- |
+| Mark RQ-001 packed | `Reserved` → `Ready`. All stock counts stayed the same. |
+| Record delivery for RQ-001 | `Ready` → `Delivered`. One blanket, one pair of socks, and one child-M sweater moved from held to delivered. |
+| Try to return RQ-003 without checking the confirmation | The ticket stayed `Ready` and all stock counts stayed the same. |
+| Confirm the count and return RQ-003 | `Ready` → `Cancelled`. One adult-M sweater and two pairs of socks moved from held to available. |
+
+After each action, all seven variants satisfied `received = available + held on Reserved and Ready tickets + delivered`. RQ-001 and RQ-003 had no handoff controls after reaching their final statuses.
 
 ## AWS DynamoDB setup & seeding
 
@@ -43,7 +59,7 @@ Seed a fresh rehearsal drive (stores SHA-256 pass digests + `OP#` verification r
 npm run seed
 ```
 
-Optional `seed` flags: `--with-tickets`, `--reuse-passes`, `--table <name>`, `--drive-id <id>`, `--region <region>`, `--profile <profile>`.
+Optional `seed` flags: `--realistic` (populated Indian multi-NGO demo across New Delhi, Jaipur, Lucknow, Patna & Kanpur, or run `npm run seed:demo`), `--with-tickets`, `--reuse-passes`, `--table <name>`, `--drive-id <id>`, `--region <region>`, `--profile <profile>`.
 
 Start locally against DynamoDB:
 
@@ -62,7 +78,7 @@ Package only runtime files (`src/`, `public/`, `package.json`, `package-lock.jso
 ## Repository layout
 
 - `src/` — Express app (`app.js`), entry point (`server.js`), contracts (`contracts.js`), matching & relay (`matching.js`), household & request logic (`mediator.js`), desk operations (`desk.js`), DynamoDB platform & verification (`platform.js`), and seed CLI (`seed.js`)
-- `public/` — UI shell (`ui.js`, `style.css`, `favicon.svg`) and screens (`index.html`, `donor.html`, `mediator.html`, `desk.html`)
+- `public/` — UI shell (`ui.js`, `style.css`, `favicon.svg`) and screens (`index.html`, `donor.html`, `mediator.html`, `desk.html`, `admin.html`)
 - `demo/` — Synthetic demo drive fixture (`fixture.js`)
 - `test/` — Test suites (`starter.test.js`, `matching.test.js`, `mediator.test.js`, `desk.test.js`, `platform.test.js`, `e2e.test.js`)
 

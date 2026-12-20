@@ -65,6 +65,13 @@
     </div>
 
     <section id="dropoff-card" class="card card-muted" aria-label="Verified NGO drop-off location" hidden>
+      <div class="drive-bar">
+        <div class="drive-picker">
+          <label for="donor-drive-select">Verified NGO Drive</label>
+          <select id="donor-drive-select" aria-label="Choose verified NGO drive"></select>
+        </div>
+        <span class="meta" style="margin: 0;">Public summary only — viewing recommendations never reserves stock.</span>
+      </div>
       <div class="summary-header">
         <div>
           <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem;">
@@ -74,7 +81,6 @@
           <p id="dropoff-address" class="meta"></p>
           <p id="ngo-trust-line" class="meta"></p>
         </div>
-        <span class="meta" style="margin: 0;">Public summary only — viewing recommendations never reserves stock.</span>
       </div>
     </section>
 
@@ -120,7 +126,7 @@
           <select id="item-select" name="variantId"></select>
         </label>
         <label class="field">Qty
-          <input id="pledge-qty" name="qty" type="number" min="1" max="20" step="1" value="1" required>
+          <input id="pledge-qty" name="qty" type="number" min="1" max="500" step="1" value="1" required>
         </label>
         <label class="field">Drop-off ETA
           <input id="pledge-eta" name="etaLabel" maxlength="48" required value="Today 5 PM" placeholder="e.g. Today 5 PM">
@@ -173,11 +179,12 @@
   </main>
 
   <script type="module">
-    import { createLiveSync, formatTime, mountNav, renderTimeline, showToast } from "/ui.js";
+    import { createLiveSync, driveQuerySuffix, formatTime, getDriveId, mountNav, renderTimeline, showToast } from "/ui.js";
 
-    const { livePill } = mountNav("/donor");
+    const { livePill, updateNavDrive } = mountNav("/donor");
     const refreshBtn = document.getElementById("refresh-btn");
     const updatedAt = document.getElementById("updated-at");
+    const donorDriveSelect = document.getElementById("donor-drive-select");
     const dropOffCard = document.getElementById("dropoff-card");
     const dropOffLabel = document.getElementById("dropoff-label");
     const dropOffAddress = document.getElementById("dropoff-address");
@@ -210,6 +217,7 @@
     const pledgesList = document.getElementById("pledges-list");
     const donorTimeline = document.getElementById("donor-timeline");
 
+    let activeDriveId = getDriveId();
     let currentVariants = [];
     let liveSync = null;
 
@@ -401,6 +409,29 @@
       statusCard.hidden = false;
     }
 
+    async function loadDrives() {
+      try {
+        const res = await fetch("/drives", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        const drives = Array.isArray(data.drives) ? data.drives : [];
+        if (drives.length > 0) {
+          donorDriveSelect.replaceChildren();
+          for (const d of drives) {
+            donorDriveSelect.append(new Option(`${d.ngoProfile?.name || d.driveId} (${d.driveId})`, d.driveId));
+          }
+          if (activeDriveId && drives.some((d) => d.driveId === activeDriveId)) {
+            donorDriveSelect.value = activeDriveId;
+          } else if (!activeDriveId) {
+            donorDriveSelect.value = drives[0].driveId;
+          }
+        }
+      } catch {
+        // Keep current selection.
+      }
+      updateNavDrive(activeDriveId);
+    }
+
     async function loadNeeds() {
       refreshBtn.disabled = true;
       refreshBtn.textContent = "Refreshing…";
@@ -410,9 +441,10 @@
         statusCard.hidden = false;
       }
       try {
+        const qs = driveQuerySuffix(activeDriveId);
         const [needsRes, relayRes] = await Promise.all([
-          fetch("/needs", { cache: "no-store" }),
-          fetch("/relay", { cache: "no-store" }).catch(() => null),
+          fetch("/needs" + qs, { cache: "no-store" }),
+          fetch(`/relay${qs}`, { cache: "no-store" }).catch(() => null),
         ]);
         const body = await needsRes.json().catch(() => null);
         if (!needsRes.ok) {
@@ -432,11 +464,20 @@
       }
     }
 
+    donorDriveSelect.addEventListener("change", () => {
+      activeDriveId = donorDriveSelect.value;
+      const targetUrl = activeDriveId ? `/donor?drive=${encodeURIComponent(activeDriveId)}` : "/donor";
+      window.history.replaceState({}, "", targetUrl);
+      updateNavDrive(activeDriveId);
+      liveSync?.setDriveId(activeDriveId);
+      loadNeeds();
+    });
+
     pledgeForm.addEventListener("submit", async (event) => {
       event.preventDefault();
       pledgeBtn.disabled = true;
       try {
-        const res = await fetch("/pledges", {
+        const res = await fetch(`/pledges${driveQuerySuffix(activeDriveId)}`, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
@@ -461,8 +502,9 @@
 
     itemSelect.addEventListener("change", renderSelectedCheck);
     refreshBtn.addEventListener("click", loadNeeds);
-    liveSync = createLiveSync({ onUpdate: loadNeeds, statusEl: livePill });
-    loadNeeds();
+    liveSync = createLiveSync({ onUpdate: loadNeeds, statusEl: livePill, driveId: activeDriveId });
+    await loadDrives();
+    await loadNeeds();
   </script>
 </body>
 </html>

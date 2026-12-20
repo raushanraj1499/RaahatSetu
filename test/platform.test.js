@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { createApp } from "../src/app.js";
 import { ApiError } from "../src/contracts.js";
 import { createPlatform, hashPass } from "../src/platform.js";
-import { seedDrive } from "../src/seed.js";
+import { seedDrive, seedRealisticIndia } from "../src/seed.js";
 
 function keyOf(key) {
   return `${key.pk}\u0000${key.sk}`;
@@ -70,6 +70,11 @@ function createInMemoryDocClient() {
         return {};
       }
 
+      if (name === "DeleteCommand") {
+        store.delete(keyOf(input.Key));
+        return {};
+      }
+
       if (name === "QueryCommand") {
         const pk = input.ExpressionAttributeValues?.[":pk"];
         const prefix = input.ExpressionAttributeValues?.[":prefix"] || "";
@@ -79,7 +84,8 @@ function createInMemoryDocClient() {
             items.push(structuredClone(item));
           }
         }
-        return { Items: items };
+        items.sort((a, b) => (input.ScanIndexForward === false ? b.sk.localeCompare(a.sk) : a.sk.localeCompare(b.sk)));
+        return { Items: typeof input.Limit === "number" ? items.slice(0, input.Limit) : items };
       }
 
       if (name === "ScanCommand") {
@@ -87,7 +93,7 @@ function createInMemoryDocClient() {
         const driveId = input.ExpressionAttributeValues?.[":driveId"];
         const items = [];
         for (const item of store.values()) {
-          if (item.entityType === entityType && item.driveId === driveId) {
+          if (!input.FilterExpression || (item.entityType === entityType && item.driveId === driveId)) {
             items.push(structuredClone(item));
           }
         }
@@ -120,6 +126,13 @@ function createInMemoryDocClient() {
           if (put.ConditionExpression === "attribute_exists(pk) AND #version = :expectedVersion") {
             const expected = put.ExpressionAttributeValues[":expectedVersion"];
             if (!existing || existing.version !== expected) {
+              reasons.push({ Code: "ConditionalCheckFailed" });
+              failed = true;
+              continue;
+            }
+          } else if (put.ConditionExpression === "attribute_exists(pk) AND #status = :expectedStatus") {
+            const expected = put.ExpressionAttributeValues[":expectedStatus"];
+            if (!existing || existing.status !== expected) {
               reasons.push({ Code: "ConditionalCheckFailed" });
               failed = true;
               continue;
@@ -530,4 +543,261 @@ test("mediator registration, desk approval, instant suspension, reactivation, an
   const rotated = await rotateRes.json();
   assert.equal((await fetch(`${base}/work`, { headers: { authorization: `Bearer ${approved.pass}` } })).status, 401);
   assert.equal((await fetch(`${base}/work`, { headers: { authorization: `Bearer ${rotated.pass}` } })).status, 200);
+});
+
+test("multi-NGO registration, admin governance, concurrent approval race, suspension lockout, and zero-leak isolation", async (t) => {
+  const docClient = createInMemoryDocClient();
+  const tempDir = mkdtempSync(join(tmpdir(), "raahatsetu-ngo-admin-"));
+  t.after(() => rmSync(tempDir, { recursive: true, force: true }));
+  const passesPath = join(tempDir, "local-passes.json");
+
+  await seedDrive({
+    docClient,
+    tableName: "test-table",
+    driveId: "winter-demo",
+    withTickets: false,
+    passesOutPath: passesPath,
+  });
+
+  const savedPasses = JSON.parse(readFileSync(passesPath, "utf8")).operators;
+  const adminPass = savedPasses["admin-1"].pass;
+  const defaultDeskPass = savedPasses["desk-1"].pass;
+
+  const svc = createPlatform({ docClient, tableName: "test-table", driveId: "winter-demo", sleep: async () => {} });
+  const app = createApp(svc);
+  const server = app.listen(0, "127.0.0.1");
+  t.after(() => {
+    app.locals.closeSseStreams?.();
+    return new Promise((resolve) => server.close(resolve));
+  });
+  await once(server, "listening");
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  // 1. Public NGO application creates ONLY Pending REGISTRY item, mints NO pass, and stays hidden/blocked publicly.
+  const applyRes = await fetch(`${base}/drives/apply`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      orgName: "Seva Warmth Foundation",
+      registrationId: "DL/2026/0098123",
+      verifiedByAuthority: "NGO Darpan / NITI Aayog",
+      coordinatorName: "Meera Joshi",
+      contactHint: "meera@sevawarmth.example",
+      dropOffLabel: "Community Hall South",
+      dropOffAddress: "Block B-14, South Extension",
+      hours: "10 AM - 6 PM",
+      meetingPoints: ["South Chowk", "Metro Gate 3"],
+      notes: "Govt registered shelter partner",
+    }),
+  });
+  assert.equal(applyRes.status, 201);
+  const applied = await applyRes.json();
+  assert.equal(applied.status, "Pending");
+  assert.equal(Object.hasOwn(applied, "pass"), false);
+  const newDriveId = applied.driveId;
+
+  // Duplicate govt registration ID is rejected with 409.
+  const dupRes = await fetch(`${base}/drives/apply`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      orgName: "Duplicate Charity",
+      registrationId: "dl/2026/0098123",
+      verifiedByAuthority: "NGO Darpan",
+      coordinatorName: "Fake Name",
+      contactHint: "fake@example.org",
+      dropOffLabel: "Hall",
+      dropOffAddress: "Some street 10",
+      meetingPoints: ["Point A", "Point B"],
+    }),
+  });
+  assert.equal(dupRes.status, 409);
+
+  // Pending NGO is hidden from /drives and blocked with 403 on public /needs and /pledges.
+  const drivesBefore = await (await fetch(`${base}/drives`)).json();
+  assert.equal(drivesBefore.drives.some((d) => d.driveId === newDriveId), false);
+  assert.equal((await fetch(`${base}/needs?drive=${newDriveId}`)).status, 403);
+  assert.equal(
+    (await fetch(`${base}/pledges?drive=${newDriveId}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ variantId: "blanket", qty: 1, etaLabel: "5 PM" }),
+    })).status,
+    403,
+  );
+
+  // Separation of duties: NGO desk cannot call /admin, and Admin cannot mutate drives on /work or /actions.
+  assert.equal(
+    (await fetch(`${base}/admin/overview`, { headers: { authorization: `Bearer ${defaultDeskPass}` } })).status,
+    403,
+  );
+  assert.equal(
+    (await fetch(`${base}/work`, { headers: { authorization: `Bearer ${adminPass}` } })).status,
+    403,
+  );
+
+  // 2. Concurrent double-approve by two Admin requests -> exactly one 200 and one 409!
+  const approveHeaders = { authorization: `Bearer ${adminPass}`, "content-type": "application/json" };
+  const [raceA, raceB] = await Promise.all([
+    fetch(`${base}/admin/drives/decision`, {
+      method: "POST",
+      headers: approveHeaders,
+      body: JSON.stringify({ driveId: newDriveId, decision: "approve", reason: "Verified on Darpan portal" }),
+    }),
+    fetch(`${base}/admin/drives/decision`, {
+      method: "POST",
+      headers: approveHeaders,
+      body: JSON.stringify({ driveId: newDriveId, decision: "approve", reason: "Verified duplicate click" }),
+    }),
+  ]);
+  const statuses = [raceA.status, raceB.status].sort((a, b) => a - b);
+  assert.deepEqual(statuses, [200, 409]);
+  const approveBody = await (raceA.status === 200 ? raceA : raceB).json();
+  assert.equal(approveBody.status, "Verified");
+  assert.equal(approveBody.actorId, "desk-1");
+  assert.ok(typeof approveBody.pass === "string" && approveBody.pass.length >= 16);
+  const newDeskPass = approveBody.pass;
+
+  // 3. New verified NGO now appears in /drives, starts with zero stock, and blocks cross-tenant passes!
+  const drivesAfter = await (await fetch(`${base}/drives`)).json();
+  assert.ok(drivesAfter.drives.some((d) => d.driveId === newDriveId));
+
+  // Cross-tenant isolation checks:
+  assert.equal(
+    (await fetch(`${base}/work?drive=${newDriveId}`, { headers: { authorization: `Bearer ${defaultDeskPass}` } })).status,
+    403,
+  );
+  assert.equal(
+    (await fetch(`${base}/work?drive=winter-demo`, { headers: { authorization: `Bearer ${newDeskPass}` } })).status,
+    403,
+  );
+
+  // Register and approve a mediator inside the new NGO.
+  const medApply = await (await fetch(`${base}/apply?drive=${newDriveId}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      name: "Ravi NewGate",
+      pointId: "pt-1",
+      contactHint: "9001122334",
+    }),
+  })).json();
+  const medApprove = await (await fetch(`${base}/operators/decision`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${newDeskPass}`, "content-type": "application/json" },
+    body: JSON.stringify({ actorId: medApply.applicationId, decision: "approve" }),
+  })).json();
+  const newMedPass = medApprove.pass;
+  assert.equal((await fetch(`${base}/work`, { headers: { authorization: `Bearer ${newMedPass}` } })).status, 200);
+
+  // 4. Suspension locks out BOTH NGO desk and its mediators atomically and blocks public access!
+  const badSuspend = await fetch(`${base}/admin/drives/decision`, {
+    method: "POST",
+    headers: approveHeaders,
+    body: JSON.stringify({ driveId: newDriveId, decision: "suspend", reason: "no" }),
+  });
+  assert.equal(badSuspend.status, 400);
+
+  const suspendRes = await fetch(`${base}/admin/drives/decision`, {
+    method: "POST",
+    headers: approveHeaders,
+    body: JSON.stringify({ driveId: newDriveId, decision: "suspend", reason: "Audit discrepancy reported" }),
+  });
+  assert.equal(suspendRes.status, 200);
+  assert.equal((await fetch(`${base}/work`, { headers: { authorization: `Bearer ${newDeskPass}` } })).status, 401);
+  assert.equal((await fetch(`${base}/work`, { headers: { authorization: `Bearer ${newMedPass}` } })).status, 401);
+  assert.equal((await fetch(`${base}/needs?drive=${newDriveId}`)).status, 403);
+
+  // 5. Reactivation restores both desk and verified mediator passes; desk rotation invalidates old desk pass.
+  const reactivateRes = await fetch(`${base}/admin/drives/decision`, {
+    method: "POST",
+    headers: approveHeaders,
+    body: JSON.stringify({ driveId: newDriveId, decision: "reactivate", reason: "Compliance verified" }),
+  });
+  assert.equal(reactivateRes.status, 200);
+  assert.equal((await fetch(`${base}/work`, { headers: { authorization: `Bearer ${newDeskPass}` } })).status, 200);
+  assert.equal((await fetch(`${base}/work`, { headers: { authorization: `Bearer ${newMedPass}` } })).status, 200);
+
+  const rotateRes = await fetch(`${base}/admin/drives/decision`, {
+    method: "POST",
+    headers: approveHeaders,
+    body: JSON.stringify({ driveId: newDriveId, decision: "rotate-desk", reason: "Annual key rotation" }),
+  });
+  const rotatedDesk = await rotateRes.json();
+  assert.equal(rotateRes.status, 200);
+  assert.equal((await fetch(`${base}/work`, { headers: { authorization: `Bearer ${newDeskPass}` } })).status, 401);
+  assert.equal((await fetch(`${base}/work`, { headers: { authorization: `Bearer ${rotatedDesk.pass}` } })).status, 200);
+
+  // Verify immutable audit log captured lifecycle events without any pass leaks.
+  const overview = await (await fetch(`${base}/admin/overview`, { headers: { authorization: `Bearer ${adminPass}` } })).json();
+  assert.ok(overview.audit.length >= 5);
+  for (const item of docClient.store.values()) {
+    assert.equal(JSON.stringify(item).includes(rotatedDesk.pass), false);
+    assert.equal(JSON.stringify(item).includes(newMedPass), false);
+  }
+});
+
+test("seedRealisticIndia populates verified, pending, and suspended Indian NGOs with exact stock invariants", async (t) => {
+  const docClient = createInMemoryDocClient();
+  const tempDir = mkdtempSync(join(tmpdir(), "raahatsetu-india-"));
+  t.after(() => rmSync(tempDir, { recursive: true, force: true }));
+  const passesPath = join(tempDir, "local-passes.json");
+
+  const summary = await seedRealisticIndia({
+    docClient,
+    tableName: "test-table",
+    passesOutPath: passesPath,
+  });
+  assert.equal(summary.driveCount, 5);
+  assert.equal(summary.verifiedCount, 3);
+
+  const saved = JSON.parse(readFileSync(passesPath, "utf8"));
+  const svc = createPlatform({ docClient, tableName: "test-table", driveId: "winter-demo" });
+  const app = createApp(svc);
+  const server = app.listen(0, "127.0.0.1");
+  t.after(() => {
+    app.locals.closeSseStreams?.();
+    return new Promise((resolve) => server.close(resolve));
+  });
+  await once(server, "listening");
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const publicDrives = await (await fetch(`${base}/drives`)).json();
+  assert.deepEqual(
+    publicDrives.drives.map((d) => d.driveId),
+    ["winter-demo", "ngo-aashiana-lucknow-2026", "ngo-prayas-jaipur-2026"],
+  );
+
+  // Pending & Suspended drives must remain blocked publicly.
+  assert.equal((await fetch(`${base}/needs?drive=ngo-humsafar-patna-2026`)).status, 403);
+  assert.equal((await fetch(`${base}/needs?drive=ngo-sheetal-kanpur-audit`)).status, 403);
+
+  // Stock conservation invariant holds across every verified NGO drive.
+  for (const [driveId, ops] of Object.entries(saved.extraDrives)) {
+    if (driveId === "ngo-sheetal-kanpur-audit") continue;
+    const workRes = await fetch(`${base}/work`, { headers: { authorization: `Bearer ${ops["desk-1"].pass}` } });
+    assert.equal(workRes.status, 200);
+    const work = await workRes.json();
+    const held = new Map();
+    for (const tk of work.tickets) {
+      if (tk.status === "Reserved" || tk.status === "Ready") {
+        for (const l of tk.lines) held.set(l.variantId, (held.get(l.variantId) ?? 0) + l.qty);
+      }
+    }
+    for (const v of work.catalog) {
+      const { received, available, delivered } = work.stock[v.id];
+      assert.equal(received, available + (held.get(v.id) ?? 0) + delivered, `${driveId}:${v.id}`);
+    }
+  }
+
+  // Suspended NGO desk pass is locked out.
+  const kanpurDesk = saved.extraDrives["ngo-sheetal-kanpur-audit"]["desk-1"].pass;
+  assert.equal((await fetch(`${base}/work`, { headers: { authorization: `Bearer ${kanpurDesk}` } })).status, 401);
+
+  // Admin overview sees all 5 NGOs and audit entries.
+  const adminOverview = await (await fetch(`${base}/admin/overview`, {
+    headers: { authorization: `Bearer ${saved.operators["admin-1"].pass}` },
+  })).json();
+  assert.equal(adminOverview.drives.length, 5);
+  assert.equal(adminOverview.audit.length, 5);
 });
