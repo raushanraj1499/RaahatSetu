@@ -9,6 +9,7 @@ import {
   ScanCommand,
 } from "@aws-sdk/lib-dynamodb";
 import { createDemoDrive } from "../demo/fixture.js";
+import { defaultNgoProfile } from "./contracts.js";
 import {
   createDynamoDocumentClient,
   DEFAULT_DRIVE_ID,
@@ -20,9 +21,9 @@ import {
 const DEFAULT_PASSES_PATH = "local-passes.json";
 
 export const DEFAULT_OPERATORS = Object.freeze([
-  { actorId: "desk-1", role: "desk", label: "NGO desk" },
-  { actorId: "mediator-east", role: "mediator", label: "East gate mediator" },
-  { actorId: "mediator-west", role: "mediator", label: "West gate mediator" },
+  { actorId: "desk-1", role: "desk", label: "NGO desk", orgName: "RaahatSetu Core Desk", pointId: "" },
+  { actorId: "mediator-east", role: "mediator", label: "East gate mediator", orgName: "East Gate Relief Desk", pointId: "east" },
+  { actorId: "mediator-west", role: "mediator", label: "West gate mediator", orgName: "West Gate Relief Desk", pointId: "west" },
 ]);
 
 function generatePass() {
@@ -44,7 +45,7 @@ async function deleteKeysInChunks(docClient, tableName, keys) {
   }
 }
 
-async function clearDriveReceipts(docClient, tableName, driveId) {
+async function clearDrivePrefixedItems(docClient, tableName, driveId, prefix) {
   const keys = [];
   let exclusiveStartKey;
   do {
@@ -54,7 +55,7 @@ async function clearDriveReceipts(docClient, tableName, driveId) {
         KeyConditionExpression: "pk = :pk AND begins_with(sk, :prefix)",
         ExpressionAttributeValues: {
           ":pk": `DRIVE#${driveId}`,
-          ":prefix": "RECEIPT#",
+          ":prefix": prefix,
         },
         ProjectionExpression: "pk, sk",
         ExclusiveStartKey: exclusiveStartKey,
@@ -130,11 +131,16 @@ export async function seedDrive(options = {}) {
     const baseDrive = createDemoDrive();
     baseDrive.id = driveId;
     baseDrive.version = 0;
+    baseDrive.ngoProfile = defaultNgoProfile();
+    baseDrive.households = [];
+    baseDrive.pledges = [];
+    baseDrive.activity = [];
     if (!withTickets) {
       baseDrive.tickets = [];
     }
 
-    const clearedReceipts = await clearDriveReceipts(docClient, tableName, driveId);
+    const clearedReceipts = await clearDrivePrefixedItems(docClient, tableName, driveId, "RECEIPT#");
+    await clearDrivePrefixedItems(docClient, tableName, driveId, "OP#");
     const clearedPasses = await clearDrivePasses(docClient, tableName, driveId);
 
     const existingOperators = reusePasses ? loadExistingPasses(passesOutPath, driveId) : null;
@@ -156,6 +162,29 @@ export async function seedDrive(options = {}) {
             driveId,
             label: op.label,
             active: true,
+            updatedAt: now,
+          },
+        }),
+      );
+      await docClient.send(
+        new PutCommand({
+          TableName: tableName,
+          Item: {
+            pk: `DRIVE#${driveId}`,
+            sk: `OP#${op.actorId}`,
+            entityType: "OPERATOR",
+            actorId: op.actorId,
+            role: op.role,
+            driveId,
+            label: op.label,
+            orgName: op.orgName,
+            pointId: op.pointId,
+            contactHint: "Seeded core operator",
+            note: "Verified core team credential",
+            status: "Verified",
+            verifiedBy: "system-seed",
+            passDigest: digest,
+            createdAt: now,
             updatedAt: now,
           },
         }),

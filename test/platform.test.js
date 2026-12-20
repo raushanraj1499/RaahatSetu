@@ -51,7 +51,22 @@ function createInMemoryDocClient() {
       }
 
       if (name === "PutCommand") {
-        store.set(keyOf({ pk: input.Item.pk, sk: input.Item.sk }), structuredClone(input.Item));
+        const k = keyOf({ pk: input.Item.pk, sk: input.Item.sk });
+        const existing = store.get(k);
+        if (input.ConditionExpression === "attribute_not_exists(pk)" && existing) {
+          const err = new Error("Conditional check failed");
+          err.name = "ConditionalCheckFailedException";
+          throw err;
+        }
+        if (input.ConditionExpression === "attribute_exists(pk) AND #version = :expectedVersion") {
+          const expected = input.ExpressionAttributeValues[":expectedVersion"];
+          if (!existing || existing.version !== expected) {
+            const err = new Error("Conditional check failed");
+            err.name = "ConditionalCheckFailedException";
+            throw err;
+          }
+        }
+        store.set(k, structuredClone(input.Item));
         return {};
       }
 
@@ -416,4 +431,103 @@ test("conflicting concurrent write reloads fresh drive, retries, and returns 503
     docClient.store.has(keyOf({ pk: "DRIVE#winter-demo", sk: "RECEIPT#mediator-east#east-op-2" })),
     false,
   );
+});
+
+test("mediator registration, desk approval, instant suspension, reactivation, and pass rotation", async (t) => {
+  const docClient = createInMemoryDocClient();
+  const tempDir = mkdtempSync(join(tmpdir(), "raahatsetu-verify-"));
+  t.after(() => rmSync(tempDir, { recursive: true, force: true }));
+  const passesPath = join(tempDir, "local-passes.json");
+
+  await seedDrive({
+    docClient,
+    tableName: "test-table",
+    driveId: "winter-demo",
+    withTickets: false,
+    passesOutPath: passesPath,
+  });
+
+  const savedPasses = JSON.parse(readFileSync(passesPath, "utf8"));
+  const deskPass = savedPasses.operators["desk-1"].pass;
+  const eastPass = savedPasses.operators["mediator-east"].pass;
+
+  const svc = createPlatform({ docClient, tableName: "test-table", driveId: "winter-demo", sleep: async () => {} });
+  const app = createApp(svc);
+  const server = app.listen(0, "127.0.0.1");
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  await once(server, "listening");
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  // 1. Field volunteer applies for mediator verification.
+  const applyRes = await fetch(`${base}/apply`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      name: "Asha Volunteer",
+      orgName: "Ward 4 Relief",
+      pointId: "east",
+      contactHint: "****4821",
+      note: "Covering 8 families near railway crossing",
+    }),
+  });
+  assert.equal(applyRes.status, 201);
+  const applied = await applyRes.json();
+  assert.equal(applied.status, "Pending");
+
+  // Non-desk role cannot approve/manage operators.
+  const forbiddenRes = await fetch(`${base}/operators/decision`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${eastPass}`, "content-type": "application/json" },
+    body: JSON.stringify({ actorId: applied.applicationId, decision: "approve" }),
+  });
+  assert.equal(forbiddenRes.status, 403);
+
+  // 2. Desk views pending application and approves, receiving one-time pass.
+  const deskWork = await (await fetch(`${base}/work`, { headers: { authorization: `Bearer ${deskPass}` } })).json();
+  assert.ok(deskWork.operators.some((op) => op.actorId === applied.applicationId && op.status === "Pending"));
+
+  const approveRes = await fetch(`${base}/operators/decision`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${deskPass}`, "content-type": "application/json" },
+    body: JSON.stringify({ actorId: applied.applicationId, decision: "approve" }),
+  });
+  assert.equal(approveRes.status, 200);
+  const approved = await approveRes.json();
+  assert.equal(approved.status, "Verified");
+  assert.ok(typeof approved.pass === "string" && approved.pass.length >= 16);
+
+  // Plaintext pass is never stored anywhere in DynamoDB.
+  for (const item of docClient.store.values()) {
+    assert.equal(JSON.stringify(item).includes(approved.pass), false);
+  }
+
+  // New mediator authenticates immediately.
+  assert.equal((await fetch(`${base}/work`, { headers: { authorization: `Bearer ${approved.pass}` } })).status, 200);
+
+  // 3. Suspend locks pass out immediately -> 401.
+  const suspendRes = await fetch(`${base}/operators/decision`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${deskPass}`, "content-type": "application/json" },
+    body: JSON.stringify({ actorId: applied.applicationId, decision: "suspend" }),
+  });
+  assert.equal(suspendRes.status, 200);
+  assert.equal((await fetch(`${base}/work`, { headers: { authorization: `Bearer ${approved.pass}` } })).status, 401);
+
+  // 4. Reactivate restores access -> 200.
+  await fetch(`${base}/operators/decision`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${deskPass}`, "content-type": "application/json" },
+    body: JSON.stringify({ actorId: applied.applicationId, decision: "reactivate" }),
+  });
+  assert.equal((await fetch(`${base}/work`, { headers: { authorization: `Bearer ${approved.pass}` } })).status, 200);
+
+  // 5. Rotate revokes old pass and activates new pass.
+  const rotateRes = await fetch(`${base}/operators/decision`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${deskPass}`, "content-type": "application/json" },
+    body: JSON.stringify({ actorId: applied.applicationId, decision: "rotate" }),
+  });
+  const rotated = await rotateRes.json();
+  assert.equal((await fetch(`${base}/work`, { headers: { authorization: `Bearer ${approved.pass}` } })).status, 401);
+  assert.equal((await fetch(`${base}/work`, { headers: { authorization: `Bearer ${rotated.pass}` } })).status, 200);
 });

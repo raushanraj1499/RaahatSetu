@@ -1,3 +1,5 @@
+import { defaultNgoProfile } from "./contracts.js";
+
 // Owner 1. Variant equality, kit allocation, and public donor recommendations.
 
 function normalizePart(value) {
@@ -118,5 +120,39 @@ export function buildNeeds(drive) {
     waitingCount,
     variants,
     nearestGap,
+  };
+}
+
+// Extended anonymized public relay projection for /relay (never mutates drive).
+export function buildPublicRelay(drive, extras = {}) {
+  const needs = buildNeeds(drive);
+  const tickets = drive.tickets ?? [];
+  const deliveredKits = tickets.filter((t) => t.status === "Delivered").length;
+  const activeKits = tickets.filter((t) => t.status === "Reserved" || t.status === "Ready").length;
+  const pledges = (drive.pledges ?? [])
+    .filter((p) => p.status === "Incoming")
+    .map(({ id, variantId, qty, etaLabel, createdAt }) => ({
+      id,
+      variantId,
+      qty,
+      etaLabel,
+      createdAt,
+    }));
+
+  return {
+    version: drive.version ?? 0,
+    updatedAt: drive.updatedAt ?? null,
+    ngoProfile: structuredClone(drive.ngoProfile || defaultNgoProfile()),
+    needs,
+    stats: {
+      waitingKits: needs.waitingCount,
+      activeKits,
+      deliveredKits,
+      householdsCount: (drive.households ?? []).length,
+      incomingPledgesCount: pledges.length,
+      verifiedMediatorsCount: extras.verifiedMediatorsCount ?? 2,
+    },
+    pledges,
+    activity: [...(drive.activity ?? [])].slice(-15).reverse(),
   };
 }
