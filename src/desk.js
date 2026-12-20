@@ -91,6 +91,130 @@ function recordDelivery(drive, payload) {
   return { ticketId: ticket.id };
 }
 
+function deliverPartial(drive, payload) {
+  const ticket = findTicket(drive, payload);
+  if (ticket.status !== "Waiting") {
+    throw new ApiError(409, "INVALID_TRANSITION", "Partial handoff applies only to Waiting tickets.");
+  }
+  if (typeof payload?.handoffCode === "string" && payload.handoffCode.trim().length > 0) {
+    if (!ticket.handoffCode || payload.handoffCode.trim().toUpperCase() !== ticket.handoffCode) {
+      throw new ApiError(409, "INVALID_TRANSITION", "Handoff verification code does not match this ticket.");
+    }
+  }
+  const requested = payload?.lines;
+  if (!Array.isArray(requested) || requested.length === 0 || requested.length > limits.linesPerTicket) {
+    throw new ApiError(400, "INVALID_INPUT", "Select 1 to 6 items currently in stock for partial handoff.");
+  }
+
+  const byTicketLine = new Map(ticket.lines.map((line) => [line.variantId, line]));
+  const seen = new Set();
+  const staged = [];
+
+  for (const item of requested) {
+    const variantId = item?.variantId;
+    const qty = item?.qty;
+    if (typeof variantId !== "string" || !byTicketLine.has(variantId)) {
+      throw new ApiError(400, "INVALID_INPUT", "Choose items listed on this waiting ticket.");
+    }
+    if (seen.has(variantId)) {
+      throw new ApiError(400, "INVALID_INPUT", "Each item can appear only once in a partial handoff.");
+    }
+    seen.add(variantId);
+
+    const line = byTicketLine.get(variantId);
+    if (!Number.isSafeInteger(qty) || qty <= 0 || qty > line.qty) {
+      throw new ApiError(400, "INVALID_INPUT", `Enter a valid quantity (1 to ${line.qty}) for partial handoff.`);
+    }
+
+    const stock = Object.hasOwn(drive.stock, variantId) ? drive.stock[variantId] : null;
+    if (!stock || !Number.isSafeInteger(stock.available) || stock.available < qty ||
+        !Number.isSafeInteger(stock.delivered + qty)) {
+      throw new ApiError(409, "INVALID_TRANSITION", "Insufficient available stock for one of the selected items.");
+    }
+    staged.push({ line, stock, variantId, qty });
+  }
+
+  const deliveredLines = [];
+  for (const { line, stock, variantId, qty } of staged) {
+    stock.available -= qty;
+    stock.delivered += qty;
+    line.qty -= qty;
+    deliveredLines.push({ variantId, qty });
+  }
+
+  if (!Array.isArray(ticket.partialDeliveries)) {
+    ticket.partialDeliveries = [];
+  }
+  ticket.partialDeliveries.push({
+    at: new Date().toISOString(),
+    lines: deliveredLines,
+  });
+
+  const remaining = ticket.lines.filter((line) => line.qty > 0);
+  if (remaining.length === 0) {
+    const totals = new Map();
+    for (const batch of ticket.partialDeliveries) {
+      for (const { variantId, qty } of batch.lines) {
+        totals.set(variantId, (totals.get(variantId) ?? 0) + qty);
+      }
+    }
+    ticket.lines = [...totals.entries()].map(([variantId, qty]) => ({ variantId, qty }));
+    ticket.status = "Delivered";
+  } else {
+    ticket.lines = remaining;
+  }
+
+  return {
+    ticketId: ticket.id,
+    status: ticket.status,
+    deliveredLines,
+    remainingLinesCount: remaining.length,
+  };
+}
+
+function confirmBatchIntake(drive, payload) {
+  const lines = payload?.lines;
+  if (!Array.isArray(lines) || lines.length === 0 || lines.length > limits.variants) {
+    throw new ApiError(400, "INVALID_INPUT", "Supply 1 to 30 catalog items for batch intake.");
+  }
+
+  const seen = new Set();
+  const updates = [];
+  for (const item of lines) {
+    const variantId = item?.variantId;
+    const qty = item?.qty;
+    if (typeof variantId !== "string" || !drive.catalog.some((v) => v.id === variantId) ||
+        !Object.hasOwn(drive.stock, variantId)) {
+      throw new ApiError(400, "INVALID_INPUT", "Choose known catalog variants for batch intake.");
+    }
+    if (seen.has(variantId)) {
+      throw new ApiError(400, "INVALID_INPUT", "Each variant can appear only once in a batch intake.");
+    }
+    seen.add(variantId);
+    if (!Number.isSafeInteger(qty) || qty <= 0) {
+      throw new ApiError(400, "INVALID_INPUT", "Enter positive whole quantities for every item.");
+    }
+    const stock = drive.stock[variantId];
+    const nextReceived = stock.received + qty;
+    const nextAvailable = stock.available + qty;
+    if (!Number.isSafeInteger(nextReceived) || !Number.isSafeInteger(nextAvailable)) {
+      throw new ApiError(409, "INVALID_TRANSITION", "The resulting stock counts are too large.");
+    }
+    updates.push({ variantId, qty, stock, nextReceived, nextAvailable });
+  }
+
+  for (const u of updates) {
+    u.stock.received = u.nextReceived;
+    u.stock.available = u.nextAvailable;
+  }
+
+  return {
+    count: updates.length,
+    totalUnits: updates.reduce((acc, u) => acc + u.qty, 0),
+    lines: updates.map(({ variantId, qty }) => ({ variantId, qty })),
+  };
+}
+
 function clearPledge(drive, payload) {
   const pledgeId = typeof payload?.pledgeId === "string" ? payload.pledgeId.trim() : "";
   if (!pledgeId) {
@@ -165,6 +289,12 @@ export function applyDeskAction(drive, actor, type, payload) {
   }
   if (type === "recordDelivery") {
     return recordDelivery(drive, payload);
+  }
+  if (type === "deliverPartial") {
+    return deliverPartial(drive, payload);
+  }
+  if (type === "confirmBatchIntake") {
+    return confirmBatchIntake(drive, payload);
   }
   if (type === "cancelTicket") {
     return cancelTicket(drive, payload);

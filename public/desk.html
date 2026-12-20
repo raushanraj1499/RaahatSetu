@@ -110,6 +110,10 @@
     </section>
 
     <div id="desk-workspace" hidden>
+      <div class="drive-bar">
+        <span id="desk-drive-pill" class="pill pill-verified">Verified NGO Drive</span>
+        <span id="desk-reg-meta" class="meta" style="margin: 0;">Scoped strictly to your NGO pass</span>
+      </div>
       <section class="kpi-grid" aria-label="Desk summary">
         <div class="kpi-card">
           <div id="kpi-desk-waiting" class="kpi-value">0</div>
@@ -210,6 +214,18 @@
             <p class="meta form-message" role="status"></p>
           </form>
         </div>
+
+        <form id="batch-intake-form" class="card" style="margin-top: 1rem;" aria-labelledby="batch-intake-heading">
+          <div class="ticket-header" style="margin-bottom: 0.45rem;">
+            <div>
+              <h3 id="batch-intake-heading" style="margin: 0;">Bulk / Mass truckload intake</h3>
+              <p class="meta">Enter quantities across multiple items to record a community/corporate drop-off in one atomic transaction.</p>
+            </div>
+            <button type="submit" class="btn-primary btn-sm">Record bulk donation</button>
+          </div>
+          <div id="batch-intake-rows" class="form-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 0.55rem;"></div>
+          <p class="meta form-message" role="status" style="margin-top: 0.45rem;"></p>
+        </form>
       </section>
 
       <section id="panel-relay" hidden>
@@ -334,7 +350,9 @@
     const PASS_KEY = "raahatsetu.desk.pass";
     const PENDING_KEY = "raahatsetu.desk.pendingOp";
 
-    const { livePill } = mountNav("/desk");
+    const { livePill, updateNavDrive } = mountNav("/desk");
+    const deskDrivePill = document.querySelector("#desk-drive-pill");
+    const deskRegMeta = document.querySelector("#desk-reg-meta");
     const authCard = document.querySelector("#auth-card");
     const authForm = document.querySelector("#auth-form");
     const passInput = document.querySelector("#pass-input");
@@ -553,6 +571,24 @@
       if (previous && catalog.some((variant) => variant.id === previous)) {
         intakeVariant.value = previous;
       }
+
+      const batchContainer = document.querySelector("#batch-intake-rows");
+      if (batchContainer) {
+        batchContainer.replaceChildren();
+        for (const variant of catalog) {
+          const label = document.createElement("label");
+          label.className = "field";
+          label.textContent = variantLabel(variant);
+          const input = document.createElement("input");
+          input.type = "number";
+          input.min = "0";
+          input.step = "1";
+          input.placeholder = "0";
+          input.dataset.variantId = variant.id;
+          label.append(input);
+          batchContainer.append(label);
+        }
+      }
     }
 
     const ticketActions = {
@@ -585,6 +621,26 @@
         appendVariantRow(lines, variant ?? { name: variantId, size: "-", unit: "-" }, [qty]);
       }
 
+      if (Array.isArray(ticket.partialDeliveries) && ticket.partialDeliveries.length > 0) {
+        const prevMap = new Map();
+        for (const batch of ticket.partialDeliveries) {
+          for (const item of batch.lines || []) {
+            prevMap.set(item.variantId, (prevMap.get(item.variantId) ?? 0) + item.qty);
+          }
+        }
+        const prevSummary = [...prevMap.entries()].map(([variantId, qty]) => {
+          const v = (state.catalog || []).find(({ id }) => id === variantId);
+          return v ? `${qty} x ${v.name} (${v.size})` : `${qty} x ${variantId}`;
+        }).join(", ");
+        const partialNote = document.createElement("p");
+        partialNote.className = "meta";
+        partialNote.style.color = "var(--accent-dark)";
+        partialNote.style.fontWeight = "600";
+        partialNote.style.marginTop = "0.45rem";
+        partialNote.textContent = `Partial handoff already delivered: ${prevSummary}`;
+        card.append(partialNote);
+      }
+
       const actions = ticketActions[ticket.status];
       if (!actions) return card;
 
@@ -592,7 +648,77 @@
       controls.className = "ticket-actions";
       const ticketId = ticket.id;
 
-      if (ticket.status === "Reserved") {
+      if (ticket.status === "Waiting") {
+        const partialChecks = [];
+        const partialBox = document.createElement("div");
+        partialBox.style.cssText = "border:1px dashed var(--border);border-radius:8px;padding:0.55rem 0.65rem;background:var(--surface-muted);margin-bottom:0.45rem;";
+        const partialTitle = document.createElement("div");
+        partialTitle.className = "meta";
+        partialTitle.style.fontWeight = "650";
+        partialTitle.textContent = "Partial handoff (deliver available items now without waiting):";
+        partialBox.append(partialTitle);
+
+        let hasAvailable = false;
+        for (const line of ticket.lines) {
+          const v = (state.catalog || []).find(({ id }) => id === line.variantId);
+          const avail = state.stock?.[line.variantId]?.available ?? 0;
+          const canDeliverQty = Math.min(line.qty, Math.max(0, avail));
+          const row = document.createElement("label");
+          row.style.cssText = "display:flex;align-items:center;gap:0.45rem;font-size:0.84rem;margin-top:0.3rem;";
+          const cb = document.createElement("input");
+          cb.type = "checkbox";
+          if (canDeliverQty > 0) {
+            cb.checked = true;
+            hasAvailable = true;
+            partialChecks.push({ cb, variantId: line.variantId, qty: canDeliverQty });
+          } else {
+            cb.disabled = true;
+          }
+          const span = document.createElement("span");
+          const labelName = v ? `${v.name} (${v.size})` : line.variantId;
+          span.textContent = canDeliverQty > 0
+            ? `${canDeliverQty} of ${line.qty} x ${labelName} (${avail} in stock)`
+            : `${line.qty} x ${labelName} — 0 in stock`;
+          if (canDeliverQty === 0) span.style.color = "var(--muted)";
+          row.append(cb, span);
+          partialBox.append(row);
+        }
+
+        if (hasAvailable) {
+          const partialActions = document.createElement("div");
+          partialActions.className = "handoff-verify";
+          partialActions.style.marginTop = "0.45rem";
+          let pCodeInput = null;
+          if (ticket.handoffCode) {
+            pCodeInput = document.createElement("input");
+            pCodeInput.placeholder = `Code (${ticket.handoffCode})`;
+            pCodeInput.maxLength = 8;
+            pCodeInput.setAttribute("aria-label", "Optional handoff code for partial delivery");
+            partialActions.append(pCodeInput);
+          }
+          const pBtn = document.createElement("button");
+          pBtn.type = "button";
+          pBtn.className = "btn-sm btn-primary";
+          pBtn.textContent = "Deliver checked items";
+          pBtn.addEventListener("click", () => {
+            const linesToDeliver = partialChecks
+              .filter((item) => item.cb.checked)
+              .map(({ variantId, qty }) => ({ variantId, qty }));
+            if (linesToDeliver.length === 0) {
+              showToast("warn", "Select items", "Check at least one in-stock item to hand off.");
+              return;
+            }
+            const payload = { ticketId, lines: linesToDeliver };
+            if (pCodeInput && pCodeInput.value.trim()) {
+              payload.handoffCode = pCodeInput.value.trim().toUpperCase();
+            }
+            runDeskAction("deliverPartial", payload);
+          });
+          partialActions.append(pBtn);
+          partialBox.append(partialActions);
+          controls.append(partialBox);
+        }
+      } else if (ticket.status === "Reserved") {
         const primary = document.createElement("button");
         primary.type = "button";
         primary.className = "btn-primary btn-sm";
@@ -914,6 +1040,12 @@
         }
 
         workState = body;
+        if (body.driveId) {
+          liveSync?.setDriveId(body.driveId);
+          updateNavDrive(body.driveId);
+          deskDrivePill.textContent = `${body.ngoProfile?.name || body.driveId} (${body.driveId})`;
+          deskRegMeta.textContent = `Reg: ${body.ngoProfile?.registrationId || "Verified"} · Verified by ${body.ngoProfile?.verifiedBy || "Platform Admin"}`;
+        }
         liveSync?.setKnownVersion(body.driveVersion);
         authCard.hidden = true;
         workspaceEl.hidden = false;
@@ -934,8 +1066,10 @@
       switch (receipt?.type) {
         case "addVariant": return { title: "Catalog item added.", sub: `Receipt ${receipt.operationId} (${id})` };
         case "confirmIntake": return { title: "Intake recorded and stock allocated.", sub: `Receipt ${receipt.operationId} (${id})` };
+        case "confirmBatchIntake": return { title: "Bulk drop-off recorded and allocated.", sub: `Receipt ${receipt.operationId}` };
         case "markPacked": return { title: `Ticket ${id} marked Ready.`, sub: `Receipt ${receipt.operationId}` };
         case "recordDelivery": return { title: `Ticket ${id} marked Delivered.`, sub: `Receipt ${receipt.operationId}` };
+        case "deliverPartial": return { title: `Partial handoff recorded for ${id}.`, sub: `Receipt ${receipt.operationId}` };
         case "cancelTicket": return { title: `Ticket ${id} cancelled.`, sub: `Receipt ${receipt.operationId}` };
         case "clearPledge": return { title: `Donor pledge ${id} cleared.`, sub: `Receipt ${receipt.operationId}` };
         case "updateNgoProfile": return { title: "NGO verification profile updated.", sub: `Receipt ${receipt.operationId}` };
@@ -1127,6 +1261,28 @@
           intakeForm,
           chosen ? `Recorded ${payload.qty} for ${variantLabel(chosen)}.` : `Recorded ${payload.qty}.`,
         );
+      }
+    });
+
+    const batchIntakeForm = document.querySelector("#batch-intake-form");
+    batchIntakeForm?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const inputs = [...batchIntakeForm.querySelectorAll("input[data-variant-id]")];
+      const lines = [];
+      for (const input of inputs) {
+        const qty = Number(input.value);
+        if (Number.isSafeInteger(qty) && qty > 0) {
+          lines.push({ variantId: input.dataset.variantId, qty });
+        }
+      }
+      if (lines.length === 0) {
+        showFormMessage(batchIntakeForm, "Enter at least one positive quantity.", true);
+        return;
+      }
+      const receipt = await runDeskAction("confirmBatchIntake", { lines }, batchIntakeForm);
+      if (receipt) {
+        for (const input of inputs) input.value = "";
+        showFormMessage(batchIntakeForm, `Recorded bulk intake (${receipt.result?.totalUnits ?? 0} total units).`);
       }
     });
 

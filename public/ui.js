@@ -1,3 +1,21 @@
+export function getDriveId() {
+  try {
+    const value = new URLSearchParams(window.location.search).get("drive");
+    return value && /^[a-z0-9][a-z0-9-]{1,39}$/.test(value.trim()) ? value.trim() : "";
+  } catch {
+    return "";
+  }
+}
+
+export function driveQuerySuffix(driveId = getDriveId()) {
+  return driveId ? `?drive=${encodeURIComponent(driveId)}` : "";
+}
+
+export function withDrive(path, driveId = getDriveId()) {
+  if (!driveId || path === "/admin") return path;
+  return `${path}${driveQuerySuffix(driveId)}`;
+}
+
 export function mountNav(activePath) {
   const nav = document.createElement("nav");
   nav.className = "site-nav";
@@ -8,7 +26,7 @@ export function mountNav(activePath) {
 
   const brand = document.createElement("a");
   brand.className = "brand";
-  brand.href = "/";
+  brand.href = withDrive("/");
   const mark = document.createElement("span");
   mark.className = "brand-mark";
   mark.textContent = "R";
@@ -23,15 +41,19 @@ export function mountNav(activePath) {
     ["/donor", "Donor"],
     ["/mediator", "Mediator"],
     ["/desk", "NGO desk"],
+    ["/admin", "Admin"],
   ];
+  const linkEls = [];
   for (const [href, label] of items) {
     const a = document.createElement("a");
-    a.href = href;
+    a.dataset.basePath = href;
+    a.href = withDrive(href);
     a.textContent = label;
     if (activePath === href) {
       a.setAttribute("aria-current", "page");
     }
     links.append(a);
+    linkEls.push(a);
   }
 
   const right = document.createElement("div");
@@ -60,7 +82,14 @@ export function mountNav(activePath) {
     document.body.append(toastStack);
   }
 
-  return { livePill, right };
+  function updateNavDrive(driveId) {
+    brand.href = withDrive("/", driveId);
+    for (const a of linkEls) {
+      a.href = withDrive(a.dataset.basePath, driveId);
+    }
+  }
+
+  return { livePill, right, updateNavDrive };
 }
 
 export function showToast(kind, title, detail = "", timeoutMs = 4200) {
@@ -117,7 +146,8 @@ export function renderTimeline(container, activity = []) {
   }
 }
 
-export function createLiveSync({ onUpdate, statusEl, intervalMs = 3500 }) {
+export function createLiveSync({ onUpdate, statusEl, driveId = getDriveId(), subscribeSse = true, intervalMs = 3500 }) {
+  let currentDriveId = driveId || "";
   let lastVersion = null;
   let stopped = false;
   let es = null;
@@ -149,9 +179,11 @@ export function createLiveSync({ onUpdate, statusEl, intervalMs = 3500 }) {
   }
 
   function connectSse() {
-    if (stopped || typeof EventSource === "undefined") return;
+    es?.close();
+    es = null;
+    if (stopped || !subscribeSse || typeof EventSource === "undefined") return;
     try {
-      es = new EventSource("/events");
+      es = new EventSource(`/events${driveQuerySuffix(currentDriveId)}`);
       es.addEventListener("connected", () => {
         setStatus("live", lastVersion !== null ? `Live · v${lastVersion}` : "Live");
       });
@@ -166,10 +198,18 @@ export function createLiveSync({ onUpdate, statusEl, intervalMs = 3500 }) {
     }
   }
 
+  function setDriveId(nextDriveId) {
+    const clean = nextDriveId || "";
+    if (clean === currentDriveId) return;
+    currentDriveId = clean;
+    lastVersion = null;
+    connectSse();
+  }
+
   async function checkPulse() {
-    if (stopped || document.visibilityState === "hidden") return;
+    if (stopped || !subscribeSse || document.visibilityState === "hidden") return;
     try {
-      const res = await fetch("/pulse", { cache: "no-store" });
+      const res = await fetch(`/pulse${driveQuerySuffix(currentDriveId)}`, { cache: "no-store" });
       if (!res.ok) return;
       const pulse = await res.json();
       if (typeof pulse.version === "number") {
@@ -187,14 +227,19 @@ export function createLiveSync({ onUpdate, statusEl, intervalMs = 3500 }) {
     }
   }
 
-  connectSse();
-  timer = setInterval(checkPulse, intervalMs);
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") checkPulse();
-  });
+  if (subscribeSse) {
+    connectSse();
+    timer = setInterval(checkPulse, intervalMs);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") checkPulse();
+    });
+  } else {
+    setStatus("live", "Protected");
+  }
 
   return {
     setKnownVersion,
+    setDriveId,
     stop() {
       stopped = true;
       es?.close();

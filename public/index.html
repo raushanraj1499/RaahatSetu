@@ -105,6 +105,15 @@
     </header>
 
     <section class="card card-accent" aria-label="Verified NGO drive">
+      <div class="drive-bar">
+        <div class="drive-picker">
+          <label for="drive-select">Verified NGO Drive</label>
+          <select id="drive-select" aria-label="Choose verified NGO drive">
+            <option value="">RaahatSetu Winter Relief Collective (winter-demo)</option>
+          </select>
+        </div>
+        <span id="drive-count-pill" class="pill pill-verified">1 verified drive</span>
+      </div>
       <div class="trust-grid">
         <div>
           <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem;">
@@ -140,7 +149,7 @@
     </section>
 
     <nav class="grid-3" style="margin-bottom: 1rem;" aria-label="Choose your screen">
-      <a class="role-card featured" href="/donor">
+      <a id="role-donor" class="role-card featured" href="/donor">
         <div class="role-top">
           <span class="pill pill-good">Public</span>
           <span id="donor-badge" class="pill pill-info">Live needs</span>
@@ -150,7 +159,7 @@
         <span class="role-cta">Open donor impact &rarr;</span>
       </a>
 
-      <a class="role-card" href="/mediator">
+      <a id="role-mediator" class="role-card" href="/mediator">
         <div class="role-top">
           <span class="pill pill-reserved">Verified pass</span>
           <span id="mediator-badge" class="pill pill-delivered">Mediators</span>
@@ -160,7 +169,7 @@
         <span class="role-cta">Open mediator desk &rarr;</span>
       </a>
 
-      <a class="role-card" href="/desk">
+      <a id="role-desk" class="role-card" href="/desk">
         <div class="role-top">
           <span class="pill pill-waiting">NGO staff</span>
           <span id="desk-badge" class="pill pill-delivered">Operations</span>
@@ -211,6 +220,52 @@
       </article>
     </section>
 
+    <section class="card" aria-label="Register a new NGO drive">
+      <div class="role-top" style="margin-bottom: 0.35rem;">
+        <div>
+          <h2 style="margin: 0;">Register a new NGO winter drive</h2>
+          <p class="meta" style="margin-bottom: 0;">Submitted organizations stay isolated and cannot go live or accept pledges until verified by Platform Admin on <a href="/admin">/admin</a>.</p>
+        </div>
+        <span class="pill pill-waiting">Admin approval required</span>
+      </div>
+      <form id="ngo-apply-form" class="form-grid" style="margin-top: 0.75rem;">
+        <label class="field">NGO legal name
+          <input name="orgName" maxlength="64" required placeholder="e.g. Seva Warmth Foundation">
+        </label>
+        <label class="field">Gov / Charity registration ID
+          <input name="registrationId" maxlength="40" required placeholder="e.g. DL/2026/0098123">
+        </label>
+        <label class="field">Certifying authority
+          <input name="verifiedByAuthority" maxlength="64" required placeholder="e.g. NGO Darpan / 12A / State Registrar">
+        </label>
+        <label class="field">Primary coordinator name
+          <input name="coordinatorName" maxlength="48" required placeholder="e.g. Meera Joshi">
+        </label>
+        <label class="field">Coordinator contact hint
+          <input name="contactHint" maxlength="48" required placeholder="Phone or official NGO email">
+        </label>
+        <label class="field">Drop-off desk label
+          <input name="dropOffLabel" maxlength="48" required placeholder="e.g. South Shelter Hall">
+        </label>
+        <label class="field">Drop-off address
+          <input name="dropOffAddress" maxlength="96" required placeholder="e.g. Block B-14, South Extension">
+        </label>
+        <label class="field">Drop-off hours
+          <input name="hours" maxlength="48" value="Daily 9:00 AM - 7:00 PM">
+        </label>
+        <label class="field full">Community meeting points (2 to 4 comma-separated pickup gates)
+          <input name="meetingPoints" required placeholder="e.g. South Chowk, Metro Gate 3">
+        </label>
+        <label class="field full">Verification notes / website or certificate note
+          <input name="notes" maxlength="160" placeholder="Optional reference for Platform Admin review">
+        </label>
+        <div class="full" style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.65rem;">
+          <button id="ngo-apply-btn" type="submit" class="btn-primary">Request NGO verification</button>
+          <span id="ngo-apply-msg" class="meta" role="status"></span>
+        </div>
+      </form>
+    </section>
+
     <section class="card card-muted" aria-label="How the winter drive works">
       <h2>How the verified relay works</h2>
       <ol class="steps">
@@ -231,9 +286,14 @@
   </main>
 
   <script type="module">
-    import { createLiveSync, formatTime, mountNav, renderTimeline, showToast } from "/ui.js";
+    import { createLiveSync, driveQuerySuffix, formatTime, getDriveId, mountNav, renderTimeline, showToast, withDrive } from "/ui.js";
 
-    const { livePill } = mountNav("/");
+    const { livePill, updateNavDrive } = mountNav("/");
+    const driveSelect = document.getElementById("drive-select");
+    const driveCountPill = document.getElementById("drive-count-pill");
+    const roleDonor = document.getElementById("role-donor");
+    const roleMediator = document.getElementById("role-mediator");
+    const roleDesk = document.getElementById("role-desk");
     const ngoName = document.getElementById("ngo-name");
     const ngoMeta = document.getElementById("ngo-meta");
     const dropOffTitle = document.getElementById("dropoff-title");
@@ -248,15 +308,58 @@
     const homeUpdated = document.getElementById("home-updated");
     const homeTimeline = document.getElementById("home-timeline");
     const applyForm = document.getElementById("home-apply-form");
+    const applyPointSelect = applyForm.elements.pointId;
     const applyBtn = document.getElementById("home-apply-btn");
     const applyMsg = document.getElementById("home-apply-msg");
+    const ngoApplyForm = document.getElementById("ngo-apply-form");
+    const ngoApplyBtn = document.getElementById("ngo-apply-btn");
+    const ngoApplyMsg = document.getElementById("ngo-apply-msg");
 
+    let activeDriveId = getDriveId();
     let liveSync = null;
+
+    function syncRoleLinks(driveId) {
+      updateNavDrive(driveId);
+      roleDonor.href = withDrive("/donor", driveId);
+      roleMediator.href = withDrive("/mediator", driveId);
+      roleDesk.href = withDrive("/desk", driveId);
+    }
+
+    async function loadDrives() {
+      try {
+        const res = await fetch("/drives", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        const drives = Array.isArray(data.drives) ? data.drives : [];
+        if (drives.length > 0) {
+          driveSelect.replaceChildren();
+          for (const d of drives) {
+            const label = `${d.ngoProfile?.name || d.driveId} (${d.driveId})`;
+            driveSelect.append(new Option(label, d.driveId));
+          }
+          const matched = activeDriveId && drives.some((d) => d.driveId === activeDriveId);
+          if (matched) {
+            driveSelect.value = activeDriveId;
+          } else {
+            activeDriveId = "";
+            driveSelect.value = drives[0].driveId;
+          }
+          driveCountPill.textContent = `${drives.length} verified ${drives.length === 1 ? "drive" : "drives"}`;
+        }
+      } catch {
+        // Keep fallback option.
+      }
+      syncRoleLinks(activeDriveId);
+    }
 
     async function loadRelay() {
       try {
-        const res = await fetch("/relay", { cache: "no-store" });
-        if (!res.ok) return;
+        const res = await fetch(`/relay${driveQuerySuffix(activeDriveId)}`, { cache: "no-store" });
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => null);
+          homeUpdated.textContent = errBody?.error?.message || "Unavailable";
+          return;
+        }
         const data = await res.json();
         liveSync?.setKnownVersion(data.version);
 
@@ -268,6 +371,13 @@
         dropOffTitle.textContent = dropOff.label || "NGO drop-off";
         dropOffSub.textContent = dropOff.address || "";
 
+        const points = data.meetingPoints || [];
+        if (points.length > 0) {
+          const prevPoint = applyPointSelect.value;
+          applyPointSelect.replaceChildren(...points.map((p) => new Option(p.label, p.id)));
+          if (points.some((p) => p.id === prevPoint)) applyPointSelect.value = prevPoint;
+        }
+
         const stats = data.stats || {};
         kpiWaiting.textContent = String(stats.waitingKits ?? 0);
         kpiActive.textContent = String(stats.activeKits ?? 0);
@@ -276,7 +386,7 @@
 
         const helpful = (data.needs?.variants || []).filter((v) => v.additionalKits > 0).length;
         donorBadge.textContent = helpful > 0 ? `${helpful} urgent items` : `${stats.waitingKits ?? 0} waiting`;
-        mediatorBadge.textContent = `${stats.verifiedMediatorsCount ?? 2} verified`;
+        mediatorBadge.textContent = `${stats.verifiedMediatorsCount ?? 0} verified`;
         deskBadge.textContent = `${stats.incomingPledgesCount ?? 0} pledges`;
 
         renderTimeline(homeTimeline, data.activity || []);
@@ -286,13 +396,22 @@
       }
     }
 
+    driveSelect.addEventListener("change", () => {
+      activeDriveId = driveSelect.value;
+      const targetUrl = activeDriveId ? `/?drive=${encodeURIComponent(activeDriveId)}` : "/";
+      window.history.replaceState({}, "", targetUrl);
+      syncRoleLinks(activeDriveId);
+      liveSync?.setDriveId(activeDriveId);
+      loadRelay();
+    });
+
     applyForm.addEventListener("submit", async (event) => {
       event.preventDefault();
       applyBtn.disabled = true;
       applyMsg.textContent = "Submitting…";
       const fd = new FormData(applyForm);
       try {
-        const res = await fetch("/apply", {
+        const res = await fetch(`/apply${driveQuerySuffix(activeDriveId)}`, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
@@ -321,8 +440,49 @@
       }
     });
 
-    liveSync = createLiveSync({ onUpdate: loadRelay, statusEl: livePill });
-    loadRelay();
+    ngoApplyForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      ngoApplyBtn.disabled = true;
+      ngoApplyMsg.textContent = "Submitting for verification…";
+      const fd = new FormData(ngoApplyForm);
+      try {
+        const res = await fetch("/drives/apply", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            orgName: String(fd.get("orgName") || "").trim(),
+            registrationId: String(fd.get("registrationId") || "").trim(),
+            verifiedByAuthority: String(fd.get("verifiedByAuthority") || "").trim(),
+            coordinatorName: String(fd.get("coordinatorName") || "").trim(),
+            contactHint: String(fd.get("contactHint") || "").trim(),
+            dropOffLabel: String(fd.get("dropOffLabel") || "").trim(),
+            dropOffAddress: String(fd.get("dropOffAddress") || "").trim(),
+            hours: String(fd.get("hours") || "").trim(),
+            meetingPoints: String(fd.get("meetingPoints") || "").trim(),
+            notes: String(fd.get("notes") || "").trim(),
+          }),
+        });
+        const body = await res.json().catch(() => null);
+        if (!res.ok) {
+          const msg = body?.error?.message || `Rejected (HTTP ${res.status})`;
+          ngoApplyMsg.textContent = msg;
+          showToast("error", "NGO registration blocked", msg);
+          return;
+        }
+        ngoApplyForm.reset();
+        const okText = `NGO drive ${body.driveId} queued (Pending). Platform Admin must approve on /admin before activation.`;
+        ngoApplyMsg.textContent = okText;
+        showToast("info", "NGO application queued", okText);
+      } catch {
+        ngoApplyMsg.textContent = "Network error — try again.";
+      } finally {
+        ngoApplyBtn.disabled = false;
+      }
+    });
+
+    liveSync = createLiveSync({ onUpdate: loadRelay, statusEl: livePill, driveId: activeDriveId });
+    await loadDrives();
+    await loadRelay();
   </script>
 </body>
 </html>
