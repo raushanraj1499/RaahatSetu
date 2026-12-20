@@ -158,10 +158,9 @@ function assertStockInvariant(work) {
   }
 }
 
-async function setupLiveHarness(t) {
+async function setupLiveHarness(t, driveId = "winter-demo") {
   const docClient = createInMemoryDocClient();
   const tableName = "e2e-table";
-  const driveId = "winter-demo";
   const tempDir = mkdtempSync(join(tmpdir(), "raahatsetu-e2e-"));
   t.after(() => rmSync(tempDir, { recursive: true, force: true }));
   const passesPath = join(tempDir, "local-passes.json");
@@ -205,7 +204,7 @@ async function setupLiveHarness(t) {
   }
 
   async function getNeeds() {
-    const res = await fetch(`${base}/needs`, { cache: "no-store" });
+    const res = await fetch(`${base}/needs?drive=${driveId}`, { cache: "no-store" });
     return { status: res.status, body: await res.json() };
   }
 
@@ -220,6 +219,7 @@ async function setupLiveHarness(t) {
 
   return {
     base,
+    driveId,
     adminPass: saved["admin-1"].pass,
     deskPass: saved["desk-1"].pass,
     eastPass: saved["mediator-east"].pass,
@@ -280,8 +280,71 @@ test("Task 14: a mixed mediator request matches the refreshed desk and stored dr
   }
 });
 
-test("end-to-end two-household donor, mediator, intake, pack, delivery, and new variant flow", async (t) => {
-  const h = await setupLiveHarness(t);
+async function rehearsalAction(h, pass, operationId, type, payload) {
+  const { status, body } = await h.postAction(pass, operationId, type, payload);
+  assert.equal(status, 200, `${type} failed (${body.error?.code ?? "unexpected response"})`);
+  assert.equal(body.operationId, operationId);
+  assert.equal(body.type, type);
+  return body.result;
+}
+
+async function rehearsalWork(h, pass, role) {
+  const { status, body } = await h.getWork(pass);
+  assert.equal(status, 200);
+  assert.equal(body.role, role);
+  assert.equal(body.driveId, h.driveId);
+  if (role === "desk") assertStockInvariant(body);
+  return body;
+}
+
+async function rehearsalNeeds(h) {
+  const { status, body } = await h.getNeeds();
+  assert.equal(status, 200);
+  return body;
+}
+
+async function registerRehearsalRequest(h, pass, pointId, lines) {
+  const { householdId } = await rehearsalAction(h, pass, `task15-household-${pointId}`, "registerHousehold", {
+    alias: `Synthetic Task 15 ${pointId}`,
+    area: pointId === "east" ? "East gate" : "West gate",
+    membersCount: 2,
+  });
+  return rehearsalAction(h, pass, `task15-request-${pointId}`, "registerRequest", { householdId, pointId, lines });
+}
+
+async function finishRehearsalHandoff(h, reserved, ticketId) {
+  await rehearsalAction(h, h.deskPass, "task15-pack", "markPacked", { ticketId });
+  const readyDesk = await rehearsalWork(h, h.deskPass, "desk");
+  const readyMediator = await rehearsalWork(h, h.eastPass, "mediator");
+  assert.equal(readyDesk.driveVersion, reserved.driveVersion + 1);
+  assert.equal(readyMediator.driveVersion, readyDesk.driveVersion);
+  assert.deepEqual(readyDesk.stock, reserved.stock);
+
+  const readyTicket = readyDesk.tickets.find(({ id }) => id === ticketId);
+  assert.equal(readyTicket.status, "Ready");
+  assert.deepEqual(readyTicket.lines, reserved.tickets.find(({ id }) => id === ticketId).lines);
+  assert.deepEqual(readyMediator.tickets, [readyTicket]);
+  const [{ handoffCode, lines }] = readyMediator.tickets;
+  assert.match(handoffCode, /^[A-Z0-9]{4}$/);
+
+  await rehearsalAction(h, h.deskPass, "task15-delivery", "recordDelivery", { ticketId, handoffCode });
+  const deliveredDesk = await rehearsalWork(h, h.deskPass, "desk");
+  const deliveredMediator = await rehearsalWork(h, h.eastPass, "mediator");
+  assert.equal(deliveredDesk.driveVersion, readyDesk.driveVersion + 1);
+  assert.equal(deliveredMediator.driveVersion, deliveredDesk.driveVersion);
+  const deliveredTicket = deliveredDesk.tickets.find(({ id }) => id === ticketId);
+  assert.equal(deliveredTicket.status, "Delivered");
+  assert.deepEqual(deliveredTicket.lines, lines);
+  assert.deepEqual(deliveredMediator.tickets, [deliveredTicket]);
+  for (const { variantId, qty } of lines) {
+    const before = readyDesk.stock[variantId];
+    assert.deepEqual(deliveredDesk.stock[variantId], { ...before, delivered: before.delivered + qty });
+  }
+  return deliveredDesk;
+}
+
+test("Task 15: the two-household donor recommendation matches intake, packing, and delivery", async (t) => {
+  const h = await setupLiveHarness(t, "task15-sweater");
 
   const deskPage = await fetch(`${h.base}/desk`);
   assert.equal(deskPage.status, 200);
@@ -290,96 +353,82 @@ test("end-to-end two-household donor, mediator, intake, pack, delivery, and new 
   assert.match(deskHtml, /\/actions/);
   assert.equal(deskHtml.includes("sampleWork"), false);
 
-  // Mediators register RQ-001 (East) and RQ-002 (West).
-  const regA = await h.postAction(h.eastPass, "op-reg-a", "registerRequest", {
-    pointId: "east",
-    lines: [
-      { variantId: "blanket", qty: 1 },
-      { variantId: "socks", qty: 1 },
-      { variantId: "sweater-child-m", qty: 1 },
-    ],
-  });
-  assert.equal(regA.status, 200);
-  assert.deepEqual(regA.body.result, { ticketId: "RQ-001" });
+  const before = await rehearsalWork(h, h.deskPass, "desk");
+  assert.deepEqual(before.tickets, []);
+  const childSweater = "sweater-child-m";
+  for (const [id, qty] of [["blanket", 2], ["socks", 1], ["shawl", 1], ["sweater-adult-m", 1], [childSweater, 0]]) {
+    assert.deepEqual(before.stock[id], { received: qty, available: qty, delivered: 0 });
+  }
 
-  const regB = await h.postAction(h.westPass, "op-reg-b", "registerRequest", {
-    pointId: "west",
-    lines: [
-      { variantId: "shawl", qty: 1 },
-      { variantId: "sweater-child-m", qty: 1 },
-    ],
-  });
-  assert.equal(regB.status, 200);
-  assert.deepEqual(regB.body.result, { ticketId: "RQ-002" });
+  const lines = ["blanket", "socks", childSweater].map((variantId) => ({ variantId, qty: 1 }));
+  const { ticketId: first } = await registerRehearsalRequest(h, h.eastPass, "east", lines);
+  const { ticketId: second } = await registerRehearsalRequest(h, h.westPass, "west", [
+    { variantId: "shawl", qty: 1 },
+    { variantId: childSweater, qty: 1 },
+  ]);
+  const waiting = await rehearsalWork(h, h.deskPass, "desk");
+  assert.deepEqual(waiting.tickets.map(({ id, status }) => [id, status]), [[first, "Waiting"], [second, "Waiting"]]);
 
-  // Donor checks recommendations twice: child-M sweater completes 1, blanket=0, adult-M=0.
-  const needs1 = await h.getNeeds();
-  const needs2 = await h.getNeeds();
-  assert.deepEqual(needs1.body, needs2.body);
-  assert.equal(needs1.body.waitingCount, 2);
-  const byId = Object.fromEntries(needs1.body.variants.map((v) => [v.id, v.additionalKits]));
-  assert.equal(byId.blanket, 0);
-  assert.equal(byId["sweater-adult-m"], 0);
-  assert.equal(byId["sweater-child-m"], 1);
+  const needs = await rehearsalNeeds(h);
+  assert.deepEqual(await rehearsalNeeds(h), needs);
+  assert.equal(needs.waitingCount, 2);
+  const impact = Object.fromEntries(needs.variants.map(({ id, additionalKits }) => [id, additionalKits]));
+  assert.equal(impact.blanket, 0);
+  assert.equal(impact["sweater-adult-m"], 0);
+  assert.equal(impact[childSweater], 1);
 
-  // Desk records intake of 1 child-M sweater -> RQ-001 becomes Reserved, RQ-002 stays Waiting.
-  const intake = await h.postAction(h.deskPass, "op-intake-1", "confirmIntake", {
-    variantId: "sweater-child-m",
-    qty: 1,
-  });
-  assert.equal(intake.status, 200);
+  await rehearsalAction(h, h.deskPass, "task15-intake", "confirmIntake", { variantId: childSweater, qty: 1 });
+  const reserved = await rehearsalWork(h, h.deskPass, "desk");
+  assert.equal(reserved.tickets.filter(({ status }) => status === "Reserved").length, impact[childSweater]);
+  assert.deepEqual(reserved.tickets.map(({ id, status }) => [id, status]), [[first, "Reserved"], [second, "Waiting"]]);
+  assert.deepEqual(reserved.tickets.find(({ id }) => id === first).lines, lines);
+  assert.deepEqual(reserved.stock[childSweater], { received: 1, available: 0, delivered: 0 });
+  for (const [id, qty] of [["blanket", 1], ["shawl", 1], ["sweater-adult-m", 1], ["socks", 0]]) {
+    assert.equal(reserved.stock[id].available, qty, id);
+  }
 
-  let deskWork = (await h.getWork(h.deskPass)).body;
-  assertStockInvariant(deskWork);
-  assert.equal(deskWork.tickets.find((x) => x.id === "RQ-001").status, "Reserved");
-  assert.equal(deskWork.tickets.find((x) => x.id === "RQ-002").status, "Waiting");
-  assert.equal(deskWork.stock.blanket.available, 1);
-  assert.equal(deskWork.stock.shawl.available, 1);
-  assert.equal(deskWork.stock["sweater-adult-m"].available, 1);
-  assert.equal(deskWork.stock.socks.available, 0);
-  assert.equal(deskWork.stock["sweater-child-m"].available, 0);
+  const delivered = await finishRehearsalHandoff(h, reserved, first);
+  assert.equal(delivered.tickets.find(({ id }) => id === second).status, "Waiting");
+  const remaining = await rehearsalNeeds(h);
+  assert.equal(remaining.waitingCount, 1);
+  assert.equal(remaining.variants.find(({ id }) => id === childSweater).additionalKits, 1);
+});
 
-  // Desk packs RQ-001 -> mediator-east sees Ready; stock invariant holds.
-  assert.equal((await h.postAction(h.deskPass, "op-pack-1", "markPacked", { ticketId: "RQ-001" })).status, 200);
-  const eastWorkReady = (await h.getWork(h.eastPass)).body;
-  assert.deepEqual(eastWorkReady.tickets.map((x) => [x.id, x.status]), [["RQ-001", "Ready"]]);
-  assertStockInvariant((await h.getWork(h.deskPass)).body);
+test("Task 15: a fresh drive carries a new muffler through all three role APIs", async (t) => {
+  const h = await setupLiveHarness(t, "task15-muffler");
+  const muffler = { name: "Muffler", size: "standard", unit: "piece" };
+  const before = await rehearsalWork(h, h.deskPass, "desk");
+  assert.deepEqual(before.tickets, []);
+  assert.ok(!before.catalog.some(({ name }) => name.toLowerCase() === "muffler"));
 
-  // Desk records delivery -> mediator-east sees Delivered; donor still sees RQ-002 needing child-M sweater.
-  assert.equal((await h.postAction(h.deskPass, "op-deliv-1", "recordDelivery", { ticketId: "RQ-001" })).status, 200);
-  const eastWorkDeliv = (await h.getWork(h.eastPass)).body;
-  assert.deepEqual(eastWorkDeliv.tickets.map((x) => [x.id, x.status]), [["RQ-001", "Delivered"]]);
+  const { variantId } = await rehearsalAction(h, h.deskPass, "task15-add-muffler", "addVariant", muffler);
+  const added = await rehearsalWork(h, h.deskPass, "desk");
+  const mediator = await rehearsalWork(h, h.eastPass, "mediator");
+  for (const { catalog } of [added, mediator]) {
+    assert.deepEqual(catalog.find(({ id }) => id === variantId), { id: variantId, ...muffler });
+  }
+  assert.deepEqual(added.stock[variantId], { received: 0, available: 0, delivered: 0 });
 
-  deskWork = (await h.getWork(h.deskPass)).body;
-  assertStockInvariant(deskWork);
-  assert.equal(deskWork.stock["sweater-child-m"].delivered, 1);
+  const lines = [{ variantId, qty: 1 }];
+  const { ticketId } = await registerRehearsalRequest(h, h.eastPass, "east", lines);
+  const waiting = await rehearsalWork(h, h.deskPass, "desk");
+  assert.deepEqual(waiting.tickets.map(({ id, status }) => [id, status]), [[ticketId, "Waiting"]]);
+  assert.deepEqual(waiting.tickets[0].lines, lines);
+  const needs = await rehearsalNeeds(h);
+  assert.equal(needs.waitingCount, 1);
+  assert.deepEqual(needs.variants.find(({ id }) => id === variantId), { id: variantId, ...muffler, additionalKits: 1 });
 
-  const needsAfterDeliv = (await h.getNeeds()).body;
-  assert.equal(needsAfterDeliv.waitingCount, 1);
-  assert.equal(needsAfterDeliv.variants.find((v) => v.id === "sweater-child-m").additionalKits, 1);
+  await rehearsalAction(h, h.deskPass, "task15-intake", "confirmIntake", { variantId, qty: 1 });
+  const reserved = await rehearsalWork(h, h.deskPass, "desk");
+  assert.deepEqual(reserved.tickets.map(({ id, status }) => [id, status]), [[ticketId, "Reserved"]]);
+  assert.deepEqual(reserved.tickets[0].lines, lines);
+  assert.deepEqual(reserved.stock[variantId], { received: 1, available: 0, delivered: 0 });
 
-  // Add a brand-new catalog variant (Muffler), request it, receive it, pack and deliver it.
-  const addMuffler = await h.postAction(h.deskPass, "op-add-muffler", "addVariant", {
-    name: "Muffler",
-    size: "standard",
-    unit: "piece",
-  });
-  assert.equal(addMuffler.status, 200);
-  const mufflerId = addMuffler.body.result.variantId;
-
-  const regC = await h.postAction(h.eastPass, "op-reg-c", "registerRequest", {
-    pointId: "east",
-    lines: [{ variantId: mufflerId, qty: 1 }],
-  });
-  assert.equal(regC.status, 200);
-  assert.equal((await h.getNeeds()).body.variants.find((v) => v.id === mufflerId).additionalKits, 1);
-
-  assert.equal((await h.postAction(h.deskPass, "op-in-muf", "confirmIntake", { variantId: mufflerId, qty: 1 })).status, 200);
-  assert.equal((await h.postAction(h.deskPass, "op-pack-c", "markPacked", { ticketId: "RQ-003" })).status, 200);
-  assert.equal((await h.postAction(h.deskPass, "op-deliv-c", "recordDelivery", { ticketId: "RQ-003" })).status, 200);
-  deskWork = (await h.getWork(h.deskPass)).body;
-  assertStockInvariant(deskWork);
-  assert.equal(deskWork.stock[mufflerId].delivered, 1);
+  const delivered = await finishRehearsalHandoff(h, reserved, ticketId);
+  assert.deepEqual(delivered.stock[variantId], { received: 1, available: 0, delivered: 1 });
+  const remaining = await rehearsalNeeds(h);
+  assert.equal(remaining.waitingCount, 0);
+  assert.equal(remaining.variants.find(({ id }) => id === variantId).additionalKits, 0);
 });
 
 test("end-to-end return rehearsal restores stock, reallocates B, and replays return idempotently", async (t) => {
