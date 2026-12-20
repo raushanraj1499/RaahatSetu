@@ -4,116 +4,68 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>NGO desk · RaahatSetu</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
   <style>
-    main { max-width: 64rem; margin: 0 auto 3rem; padding: 1.5rem 1rem; }
-    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.85rem; }
-    .topbar-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-    .home-link { font-weight: 600; text-decoration: none; }
-    .home-link:hover { text-decoration: underline; }
-    h1 { margin: 0.5rem 0 0.35rem; }
-    h2 { font-size: 1.35rem; margin: 0 0 0.75rem; }
-    h3 { font-size: 1.05rem; margin: 0; }
-    .meta { color: #4e5f62; font-size: 0.9rem; margin: 0; }
-    section { margin-top: 1.5rem; }
-    .card, .table-wrap, .ticket, .stock-form {
-      background: #fff;
-      border: 1px solid #d9ded9;
-      border-radius: 0.75rem;
-      box-shadow: var(--shadow-sm);
-    }
-    .card { padding: 1rem 1.1rem; }
-    .card-accent { border-color: #225e58; background: #f1f7f5; }
-    .card-error { border-color: #a43b2f; background: #fdf3f2; color: #6e2018; }
-    .card-warn { border-color: #9b6b16; background: #fcf7eb; color: #5c3e08; }
-    .table-wrap { overflow-x: auto; }
-    .table-wrap:focus-visible { outline: 2px solid #225e58; outline-offset: 3px; }
-    table { width: 100%; border-collapse: collapse; text-align: left; font-size: 0.9rem; }
-    .stock-table { min-width: 31rem; }
-    th, td { padding: 0.55rem 0.65rem; overflow-wrap: anywhere; }
-    thead { background: #f1f7f5; }
-    tbody tr { border-top: 1px solid #d9ded9; }
-    .number { text-align: right; font-variant-numeric: tabular-nums; }
+    .topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 1rem; }
+    .auth-row { display: flex; flex-wrap: wrap; gap: 0.65rem; align-items: flex-end; margin-top: 0.65rem; }
+    .auth-row label.field { flex: 1 1 14rem; }
+    label.field { display: grid; gap: 0.25rem; font-size: 0.88rem; font-weight: 600; }
     .tickets {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       align-items: start;
-      gap: 0.75rem;
+      gap: 0.85rem;
     }
-    .ticket { padding: 0.85rem; min-width: 0; }
-    .ticket-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.5rem; }
-    .ticket-header > div { min-width: 0; overflow-wrap: anywhere; }
+    .ticket {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 0.9rem;
+      box-shadow: var(--shadow-sm);
+    }
     .ticket[data-status="Reserved"], .ticket[data-status="Ready"] { border-color: #78a59b; }
-    .status {
-      padding: 0.15rem 0.55rem;
-      border-radius: 1rem;
-      background: #eceee9;
-      color: #39484b;
-      font-size: 0.8rem;
-      font-weight: 650;
-      white-space: nowrap;
-    }
-    [data-status="Waiting"] .status { background: #f3e9cf; color: #63460d; }
-    [data-status="Reserved"] .status { background: #d9ebe5; color: #194742; }
-    [data-status="Ready"] .status { background: #225e58; color: #fff; }
-    [data-status="Delivered"] .status { background: #e3ece9; }
-    caption { text-align: left; font-weight: 600; padding: 0.7rem 0 0.35rem; }
+    .ticket-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.45rem; }
     .ticket th, .ticket td { padding: 0.35rem 0.4rem; }
-    .stock-forms {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 0.75rem;
-      margin-top: 0.75rem;
-    }
-    .stock-form { display: grid; align-content: start; gap: 0.6rem; padding: 0.85rem; }
-    .fields { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-    .field { display: grid; gap: 0.25rem; flex: 1 1 7rem; min-width: 0; font-size: 0.9rem; }
-    #intake-form .field:first-child { flex: 2 1 12rem; }
-    .field input, .field select, .auth-row input, button {
-      box-sizing: border-box;
-      font: inherit;
-      border: 1px solid #78a59b;
-      border-radius: 0.35rem;
-      padding: 0.45rem 0.65rem;
-    }
-    .field input, .field select, .auth-row input { width: 100%; background: #fff; color: inherit; }
-    .auth-row { display: flex; flex-wrap: wrap; gap: 0.65rem; align-items: flex-end; margin-top: 0.65rem; }
-    .auth-row .field { flex: 1 1 14rem; }
-    button { justify-self: start; background: #225e58; color: #fff; font-weight: 600; cursor: pointer; }
-    button:disabled { opacity: 0.55; cursor: not-allowed; }
-    button.btn-quiet { background: #fff; border-color: #bcc5be; color: #45565a; }
-    button.btn-quiet:hover { background: #f3f4ef; }
-    button:focus-visible, input:focus-visible, select:focus-visible {
-      outline: 2px solid #225e58;
-      outline-offset: 2px;
-    }
+    .pack-check { width: auto; min-height: auto; }
+    .ticket-actions { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.5rem; margin-top: 0.75rem; }
+    .cancel-form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; }
+    .return-count { display: flex; align-items: center; gap: 0.4rem; font-size: 0.86rem; width: 100%; }
+    .return-count input { width: auto; min-height: auto; }
+    .handoff-verify { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; width: 100%; }
+    .handoff-verify input { max-width: 8.5rem; min-height: 2.15rem; text-transform: uppercase; font-family: ui-monospace, monospace; }
+    .stock-forms { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.85rem; margin-top: 0.85rem; }
+    .stock-form { display: grid; align-content: start; gap: 0.6rem; padding: 0.9rem; background: #fff; border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm); }
+    .fields { display: flex; flex-wrap: wrap; gap: 0.55rem; }
+    .fields .field { flex: 1 1 8rem; }
+    .form-message { min-height: 1.4em; }
     .form-message[data-error] { color: #9c2929; }
-    .form-message { min-height: 1.5em; }
-    .ticket-actions { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.5rem; margin-top: 0.7rem; }
-    .cancel-form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
-    .return-count { display: flex; align-items: flex-start; gap: 0.35rem; font-size: 0.9rem; width: 100%; }
-    .cancel-form button { background: #fff; border-color: #ad7973; color: #822d26; }
-    .actions-row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.65rem; }
-    .status-strip { display: flex; flex-wrap: wrap; gap: 0.45rem; margin: 0 0 0.85rem; }
-    .summary-pill {
-      display: inline-block;
-      padding: 0.18rem 0.65rem;
-      border-radius: 999px;
-      font-size: 0.82rem;
-      font-weight: 600;
-      background: #eceee9;
-      color: #39484b;
-      white-space: nowrap;
+    .status-strip { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; margin-bottom: 0.85rem; }
+    .op-card {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.8rem 0.95rem;
+      background: #fff;
+      margin-top: 0.6rem;
     }
-    .summary-pill[data-kind="Waiting"] { background: #f3e9cf; color: #63460d; }
-    .summary-pill[data-kind="Reserved"] { background: #d9ebe5; color: #194742; }
-    .summary-pill[data-kind="Ready"] { background: #225e58; color: #fff; }
-    .summary-pill[data-kind="Delivered"] { background: #e3ece9; color: #243437; }
-    .section-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.55rem; }
-    .section-head h2 { margin: 0; }
-    .updated-at { font-size: 0.84rem; color: var(--muted); }
-    [hidden] { display: none !important; }
-    @media (max-width: 42rem) {
+    .issued-pass-box {
+      padding: 0.85rem 1rem;
+      border-radius: 10px;
+      border: 1px solid var(--accent);
+      background: var(--accent-soft);
+      margin-bottom: 0.85rem;
+    }
+    .pass-mono {
+      display: inline-block;
+      padding: 0.25rem 0.55rem;
+      border-radius: 6px;
+      background: #173b37;
+      color: #fff;
+      font-family: ui-monospace, monospace;
+      font-size: 0.9rem;
+    }
+    .actions-row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.55rem; }
+    @media (max-width: 720px) {
       .tickets, .stock-forms { grid-template-columns: minmax(0, 1fr); }
     }
   </style>
@@ -121,17 +73,16 @@
 <body>
   <main>
     <div class="topbar">
-      <a class="home-link" href="/">&larr; RaahatSetu</a>
-      <div class="topbar-actions">
+      <div>
+        <h1>NGO desk</h1>
+        <p class="lead" style="margin-bottom: 0;">Operations command center: manage stock, pack kits, verify handoffs, clear pledges, and approve mediators.</p>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center;">
+        <span id="desk-updated-at" class="meta" style="margin: 0;" aria-live="polite"></span>
         <button id="refresh-btn" type="button" class="btn-quiet" hidden>Refresh</button>
         <button id="signout-btn" type="button" class="btn-quiet" hidden>Switch pass</button>
       </div>
     </div>
-
-    <header>
-      <h1>NGO desk</h1>
-      <p class="meta">Count usable donations, manage the catalog, pack reserved kits, and confirm handoffs or counted returns.</p>
-    </header>
 
     <section id="auth-card" class="card" aria-label="Desk sign-in">
       <h2>Operator pass</h2>
@@ -140,29 +91,64 @@
         <label class="field">Desk pass
           <input id="pass-input" type="password" autocomplete="off" required placeholder="Paste your desk pass">
         </label>
-        <button id="signin-btn" type="submit">Sign in</button>
+        <button id="signin-btn" type="submit" class="btn-primary">Sign in</button>
       </form>
     </section>
 
     <section id="desk-banner" class="card" aria-live="polite" hidden>
-      <p id="banner-title" style="margin: 0; font-weight: 600;"></p>
-      <p id="banner-sub" class="meta" style="margin-top: 0.25rem;" hidden></p>
+      <p id="banner-title" style="margin: 0; font-weight: 650;"></p>
+      <p id="banner-sub" class="meta" hidden></p>
     </section>
 
     <section id="pending-card" class="card card-warn" aria-live="polite" hidden>
-      <p style="margin: 0; font-weight: 600;">An earlier desk action did not confirm.</p>
-      <p id="pending-note" class="meta" style="margin-top: 0.25rem;"></p>
+      <p style="margin: 0; font-weight: 650;">An earlier desk action did not confirm.</p>
+      <p id="pending-note" class="meta"></p>
       <div class="actions-row">
-        <button id="retry-pending-btn" type="button">Retry same action</button>
+        <button id="retry-pending-btn" type="button" class="btn-primary">Retry same action</button>
         <button id="discard-pending-btn" type="button" class="btn-quiet">Discard</button>
       </div>
     </section>
 
     <div id="desk-workspace" hidden>
-      <section aria-labelledby="stock-heading">
-        <h2 id="stock-heading">Stock</h2>
+      <section class="kpi-grid" aria-label="Desk summary">
+        <div class="kpi-card">
+          <div id="kpi-desk-waiting" class="kpi-value">0</div>
+          <div class="kpi-label">Waiting kits</div>
+        </div>
+        <div class="kpi-card is-highlight">
+          <div id="kpi-desk-ready" class="kpi-value">0</div>
+          <div class="kpi-label">Reserved / Ready bags</div>
+        </div>
+        <div class="kpi-card">
+          <div id="kpi-desk-delivered" class="kpi-value">0</div>
+          <div class="kpi-label">Delivered kits</div>
+        </div>
+        <div class="kpi-card">
+          <div id="kpi-desk-verify" class="kpi-value">0</div>
+          <div class="kpi-label">Pending mediators / pledges</div>
+        </div>
+      </section>
+
+      <div class="tabs" role="tablist" aria-label="NGO desk sections">
+        <button id="tab-tickets" class="tab-btn" type="button" role="tab" aria-selected="true">Tickets &amp; Packing</button>
+        <button id="tab-stock" class="tab-btn" type="button" role="tab" aria-selected="false">Stock &amp; Catalog</button>
+        <button id="tab-relay" class="tab-btn" type="button" role="tab" aria-selected="false">Households &amp; Pledges</button>
+        <button id="tab-verify" class="tab-btn" type="button" role="tab" aria-selected="false">Team &amp; NGO Verification</button>
+      </div>
+
+      <section id="panel-tickets" aria-labelledby="tickets-heading">
+        <div class="topbar" style="margin-bottom: 0.6rem;">
+          <h2 id="tickets-heading" style="margin: 0;">Tickets</h2>
+          <input id="ticket-search" type="search" placeholder="Search RQ-001, HH-001, or gate…" style="max-width: 17rem;">
+        </div>
+        <div id="ticket-summary" class="status-strip" aria-label="Ticket counts and filter"></div>
+        <div id="tickets" class="tickets"></div>
+      </section>
+
+      <section id="panel-stock" aria-labelledby="stock-heading" hidden>
+        <h2 id="stock-heading">Stock &amp; Shortage Alerts</h2>
         <div class="table-wrap" role="region" aria-label="Stock by item variant" tabindex="0">
-          <table class="stock-table" aria-describedby="stock-note">
+          <table aria-describedby="stock-note">
             <thead>
               <tr>
                 <th scope="col">Item</th>
@@ -172,16 +158,19 @@
                 <th scope="col" class="number">Available</th>
                 <th scope="col" class="number">Held</th>
                 <th scope="col" class="number">Delivered</th>
+                <th scope="col">Demand</th>
+                <th scope="col">Quick</th>
               </tr>
             </thead>
             <tbody id="stock-rows"></tbody>
           </table>
         </div>
-        <p id="stock-note" class="meta">Held stock is set aside for Reserved and Ready kits.</p>
+        <p id="stock-note" class="meta">Held stock is set aside for Reserved and Ready kits. Invariant: Received = Available + Held + Delivered.</p>
+
         <div class="stock-forms">
           <form id="variant-form" class="stock-form" aria-labelledby="variant-heading">
             <h3 id="variant-heading">Add a catalog variant</h3>
-            <p class="meta">Check the stock table above first so you don’t add a duplicate or synonym.</p>
+            <p class="meta">Check the stock table first so you don't add duplicates.</p>
             <div class="fields">
               <label class="field">Item name<input name="name" maxlength="64" required placeholder="e.g. Muffler"></label>
               <label class="field">Size<input name="size" list="size-suggestions" maxlength="64" required placeholder="e.g. standard"></label>
@@ -200,11 +189,13 @@
               <option value="piece"></option>
               <option value="pair"></option>
             </datalist>
-            <button type="submit">Add variant</button>
+            <button type="submit" class="btn-primary">Add variant</button>
             <p class="meta form-message" role="status"></p>
           </form>
+
           <form id="intake-form" class="stock-form" aria-labelledby="intake-heading">
             <h3 id="intake-heading">Confirm intake</h3>
+            <p class="meta">Recording intake automatically allocates waiting kits in sequence order.</p>
             <div class="fields">
               <label class="field">Catalog variant
                 <select name="variantId" required>
@@ -215,19 +206,88 @@
                 <input name="qty" type="number" min="1" step="1" required>
               </label>
             </div>
-            <button type="submit">Record intake</button>
+            <button type="submit" class="btn-primary">Record intake</button>
             <p class="meta form-message" role="status"></p>
           </form>
         </div>
       </section>
 
-      <section aria-labelledby="tickets-heading">
-        <div class="section-head">
-          <h2 id="tickets-heading">Tickets</h2>
-          <span id="desk-updated-at" class="updated-at" aria-live="polite"></span>
+      <section id="panel-relay" hidden>
+        <div class="grid-2">
+          <article class="card">
+            <h2>Incoming donor pledges</h2>
+            <p class="meta" style="margin-bottom: 0.5rem;">Donors en route. Record intake when items arrive, then clear the pledge.</p>
+            <div id="desk-pledges-list"></div>
+          </article>
+          <article class="card">
+            <h2>Drive relay log</h2>
+            <p class="meta" style="margin-bottom: 0.5rem;">Latest committed actions across mediators, donors, and NGO desk.</p>
+            <ul id="desk-timeline" class="timeline"></ul>
+          </article>
         </div>
-        <div id="ticket-summary" class="status-strip" aria-label="Ticket counts by status"></div>
-        <div id="tickets" class="tickets"></div>
+
+        <section class="card">
+          <h2>Registered households directory</h2>
+          <p class="meta" style="margin-bottom: 0.65rem;">Families registered by verified mediators and their request/delivery history.</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">ID</th>
+                  <th scope="col">Family</th>
+                  <th scope="col">Area</th>
+                  <th scope="col" class="number">Members</th>
+                  <th scope="col" class="number">Requests</th>
+                  <th scope="col" class="number">Delivered</th>
+                </tr>
+              </thead>
+              <tbody id="desk-hh-rows"></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <section id="panel-verify" hidden>
+        <div id="issued-pass-box" class="issued-pass-box" hidden>
+          <strong id="issued-pass-title">One-time pass issued</strong>
+          <p class="meta" style="margin-bottom: 0.45rem;">Copy and share this pass privately now. It is hashed in DynamoDB and will not be shown again.</p>
+          <div style="display: flex; flex-wrap: wrap; gap: 0.55rem; align-items: center;">
+            <code id="issued-pass-value" class="pass-mono"></code>
+            <button id="copy-pass-btn" type="button" class="btn-sm">Copy pass</button>
+            <button id="dismiss-pass-btn" type="button" class="btn-quiet btn-sm">Done</button>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <article class="card">
+            <h2>NGO verification profile</h2>
+            <p class="meta" style="margin-bottom: 0.7rem;">Displayed publicly on the Donor and Home trust banners.</p>
+            <form id="ngo-form" style="display: grid; gap: 0.6rem;">
+              <label class="field">NGO display name
+                <input name="name" maxlength="80" required>
+              </label>
+              <label class="field">Registration / trust ID
+                <input name="registrationId" maxlength="48" required>
+              </label>
+              <label class="field">Drop-off hours
+                <input name="hours" maxlength="64" required>
+              </label>
+              <button type="submit" class="btn-primary">Save NGO profile</button>
+            </form>
+          </article>
+
+          <article class="card">
+            <h2>Pending mediator applications</h2>
+            <p class="meta" style="margin-bottom: 0.5rem;">Approve field volunteers to generate a private pass, or reject unverified requests.</p>
+            <div id="pending-ops-list"></div>
+          </article>
+        </div>
+
+        <section class="card">
+          <h2>Active &amp; suspended mediators</h2>
+          <p class="meta" style="margin-bottom: 0.5rem;">Suspending a mediator revokes their pass immediately on the server.</p>
+          <div id="active-ops-list"></div>
+        </section>
       </section>
     </div>
   </main>
@@ -239,20 +299,22 @@
           <h3></h3>
           <p class="meta"></p>
         </div>
-        <span class="status"></span>
+        <span class="status pill"></span>
       </header>
-      <table>
-        <caption></caption>
-        <thead>
-          <tr>
-            <th scope="col">Item</th>
-            <th scope="col">Size</th>
-            <th scope="col">Unit</th>
-            <th scope="col" class="number">Quantity</th>
-          </tr>
-        </thead>
-        <tbody></tbody>
-      </table>
+      <div class="table-wrap">
+        <table>
+          <caption class="sr-only"></caption>
+          <thead>
+            <tr>
+              <th scope="col">Item</th>
+              <th scope="col">Size</th>
+              <th scope="col">Unit</th>
+              <th scope="col" class="number">Qty</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
     </article>
   </template>
 
@@ -262,14 +324,17 @@
         <input name="returnCounted" type="checkbox" required>
         <span>I counted the full kit back into stock.</span>
       </label>
-      <button type="submit">Cancel and return kit</button>
+      <button type="submit" class="btn-danger btn-sm">Cancel and return kit</button>
     </form>
   </template>
 
   <script type="module">
+    import { createLiveSync, formatTime, mountNav, renderTimeline, showToast } from "/ui.js";
+
     const PASS_KEY = "raahatsetu.desk.pass";
     const PENDING_KEY = "raahatsetu.desk.pendingOp";
 
+    const { livePill } = mountNav("/desk");
     const authCard = document.querySelector("#auth-card");
     const authForm = document.querySelector("#auth-form");
     const passInput = document.querySelector("#pass-input");
@@ -284,15 +349,46 @@
     const retryPendingBtn = document.querySelector("#retry-pending-btn");
     const discardPendingBtn = document.querySelector("#discard-pending-btn");
     const workspaceEl = document.querySelector("#desk-workspace");
+
+    const kpiWaiting = document.querySelector("#kpi-desk-waiting");
+    const kpiReady = document.querySelector("#kpi-desk-ready");
+    const kpiDelivered = document.querySelector("#kpi-desk-delivered");
+    const kpiVerify = document.querySelector("#kpi-desk-verify");
+
+    const tabTickets = document.querySelector("#tab-tickets");
+    const tabStock = document.querySelector("#tab-stock");
+    const tabRelay = document.querySelector("#tab-relay");
+    const tabVerify = document.querySelector("#tab-verify");
+    const panelTickets = document.querySelector("#panel-tickets");
+    const panelStock = document.querySelector("#panel-stock");
+    const panelRelay = document.querySelector("#panel-relay");
+    const panelVerify = document.querySelector("#panel-verify");
+
+    const ticketSearch = document.querySelector("#ticket-search");
+    const ticketSummary = document.querySelector("#ticket-summary");
+    const deskUpdatedAt = document.querySelector("#desk-updated-at");
+    const ticketsContainer = document.querySelector("#tickets");
     const variantForm = document.querySelector("#variant-form");
     const intakeForm = document.querySelector("#intake-form");
     const intakeVariant = intakeForm.elements.variantId;
-    const ticketsContainer = document.querySelector("#tickets");
-    const ticketSummary = document.querySelector("#ticket-summary");
-    const deskUpdatedAt = document.querySelector("#desk-updated-at");
+    const deskPledgesList = document.querySelector("#desk-pledges-list");
+    const deskTimeline = document.querySelector("#desk-timeline");
+    const deskHhRows = document.querySelector("#desk-hh-rows");
+
+    const issuedPassBox = document.querySelector("#issued-pass-box");
+    const issuedPassTitle = document.querySelector("#issued-pass-title");
+    const issuedPassValue = document.querySelector("#issued-pass-value");
+    const copyPassBtn = document.querySelector("#copy-pass-btn");
+    const dismissPassBtn = document.querySelector("#dismiss-pass-btn");
+    const ngoForm = document.querySelector("#ngo-form");
+    const pendingOpsList = document.querySelector("#pending-ops-list");
+    const activeOpsList = document.querySelector("#active-ops-list");
 
     let workState = null;
     let actionInFlight = false;
+    let activeTab = "tickets";
+    let statusFilter = "All";
+    let liveSync = null;
 
     function newOperationId(prefix = "desk") {
       if (globalThis.crypto?.randomUUID) {
@@ -301,10 +397,7 @@
       return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     }
 
-    function getPass() {
-      return sessionStorage.getItem(PASS_KEY) || "";
-    }
-
+    function getPass() { return sessionStorage.getItem(PASS_KEY) || ""; }
     function setPass(pass) {
       if (pass) sessionStorage.setItem(PASS_KEY, pass);
       else sessionStorage.removeItem(PASS_KEY);
@@ -314,14 +407,23 @@
       try {
         const raw = sessionStorage.getItem(PENDING_KEY);
         return raw ? JSON.parse(raw) : null;
-      } catch {
-        return null;
-      }
+      } catch { return null; }
     }
-
     function savePendingOp(op) {
       if (op) sessionStorage.setItem(PENDING_KEY, JSON.stringify(op));
       else sessionStorage.removeItem(PENDING_KEY);
+    }
+
+    function switchTab(name) {
+      activeTab = name;
+      tabTickets.setAttribute("aria-selected", String(name === "tickets"));
+      tabStock.setAttribute("aria-selected", String(name === "stock"));
+      tabRelay.setAttribute("aria-selected", String(name === "relay"));
+      tabVerify.setAttribute("aria-selected", String(name === "verify"));
+      panelTickets.hidden = name !== "tickets";
+      panelStock.hidden = name !== "stock";
+      panelRelay.hidden = name !== "relay";
+      panelVerify.hidden = name !== "verify";
     }
 
     function showBanner(kind, title, sub = "") {
@@ -336,19 +438,30 @@
       }
       deskBanner.hidden = false;
     }
-
-    function hideBanner() {
-      deskBanner.hidden = true;
-    }
+    function hideBanner() { deskBanner.hidden = true; }
 
     function showFormMessage(form, text, error = false) {
       const message = form.querySelector(".form-message");
+      if (!message) return;
       message.toggleAttribute("data-error", error);
       message.textContent = text;
     }
 
     function variantLabel({ name, size, unit }) {
       return `${name} · ${size} · ${unit}`;
+    }
+
+    function statusPillClass(status) {
+      switch (status) {
+        case "Waiting": return "pill-waiting";
+        case "Reserved": return "pill-reserved";
+        case "Ready": return "pill-ready";
+        case "Delivered": return "pill-delivered";
+        case "Pending": return "pill-pending";
+        case "Verified": return "pill-verified";
+        case "Suspended": return "pill-suspended";
+        default: return "pill-cancelled";
+      }
     }
 
     function refreshPendingBanner() {
@@ -361,7 +474,7 @@
       }
     }
 
-    function appendVariantRow(body, { name, size, unit }, quantities) {
+    function appendVariantRow(body, { name, size, unit }, quantities, extraCells = []) {
       const row = body.insertRow();
       const item = document.createElement("th");
       item.scope = "row";
@@ -374,14 +487,22 @@
         cell.className = "number";
         cell.textContent = quantity;
       }
+      for (const cellEl of extraCells) {
+        row.append(cellEl);
+      }
     }
 
     function renderStock({ catalog, stock, tickets }) {
       const held = new Map();
+      const waitingDemand = new Map();
       for (const ticket of tickets) {
         if (ticket.status === "Reserved" || ticket.status === "Ready") {
           for (const { variantId, qty } of ticket.lines) {
             held.set(variantId, (held.get(variantId) ?? 0) + qty);
+          }
+        } else if (ticket.status === "Waiting") {
+          for (const { variantId, qty } of ticket.lines) {
+            waitingDemand.set(variantId, (waitingDemand.get(variantId) ?? 0) + qty);
           }
         }
       }
@@ -390,12 +511,37 @@
       stockRows.replaceChildren();
       for (const variant of catalog) {
         const entry = stock?.[variant.id] || { received: 0, available: 0, delivered: 0 };
-        appendVariantRow(stockRows, variant, [
-          entry.received,
-          entry.available,
-          held.get(variant.id) ?? 0,
-          entry.delivered,
-        ]);
+        const demand = waitingDemand.get(variant.id) ?? 0;
+        const deficit = Math.max(0, demand - entry.available);
+
+        const demandCell = document.createElement("td");
+        const pill = document.createElement("span");
+        if (deficit > 0) {
+          pill.className = "pill pill-waiting";
+          pill.textContent = `Short ${deficit}`;
+        } else if (demand > 0) {
+          pill.className = "pill pill-reserved";
+          pill.textContent = `Waiting ${demand}`;
+        } else {
+          pill.className = "pill pill-zero";
+          pill.textContent = "OK";
+        }
+        demandCell.append(pill);
+
+        const quickCell = document.createElement("td");
+        const quickBtn = document.createElement("button");
+        quickBtn.type = "button";
+        quickBtn.className = "btn-sm";
+        quickBtn.textContent = "+1 intake";
+        quickBtn.addEventListener("click", () => runDeskAction("confirmIntake", { variantId: variant.id, qty: 1 }));
+        quickCell.append(quickBtn);
+
+        appendVariantRow(
+          stockRows,
+          variant,
+          [entry.received, entry.available, held.get(variant.id) ?? 0, entry.delivered],
+          [demandCell, quickCell],
+        );
       }
     }
 
@@ -421,16 +567,22 @@
       const holdsStock = ticket.status === "Reserved" || ticket.status === "Ready";
       card.dataset.status = ticket.status;
       card.dataset.ticketId = ticket.id;
+
+      const familyPart = ticket.householdId
+        ? ` · ${ticket.householdId}${ticket.householdLabel ? ` (${ticket.householdLabel})` : ""}`
+        : "";
       card.querySelector("h3").textContent = ticket.id;
-      card.querySelector(".meta").textContent = point?.label ?? ticket.pointId;
-      card.querySelector(".status").textContent = ticket.status;
+      card.querySelector(".meta").textContent = `${point?.label ?? ticket.pointId}${familyPart}`;
+      const statusBadge = card.querySelector(".status");
+      statusBadge.className = `status pill ${statusPillClass(ticket.status)}`;
+      statusBadge.textContent = ticket.status;
       const listTitle = ticket.status === "Delivered" ? "Delivered items" : "Requested items";
       card.querySelector("caption").textContent = holdsStock ? "Packing list" : listTitle;
 
       const lines = card.querySelector("tbody");
       for (const { variantId, qty } of ticket.lines) {
         const variant = (state.catalog || []).find(({ id }) => id === variantId);
-        appendVariantRow(lines, variant ?? { name: variantId, size: "—", unit: "—" }, [qty]);
+        appendVariantRow(lines, variant ?? { name: variantId, size: "-", unit: "-" }, [qty]);
       }
 
       const actions = ticketActions[ticket.status];
@@ -440,13 +592,37 @@
       controls.className = "ticket-actions";
       const ticketId = ticket.id;
 
-      if (holdsStock) {
-        const type = actions.markPacked ? "markPacked" : "recordDelivery";
+      if (ticket.status === "Reserved") {
         const primary = document.createElement("button");
         primary.type = "button";
-        primary.textContent = type === "markPacked" ? "Mark packed" : "Record delivery";
-        primary.addEventListener("click", () => runDeskAction(type, { ticketId }));
+        primary.className = "btn-primary btn-sm";
+        primary.textContent = "Mark packed";
+        primary.addEventListener("click", () => runDeskAction("markPacked", { ticketId }));
         controls.append(primary);
+      } else if (ticket.status === "Ready") {
+        const wrap = document.createElement("div");
+        wrap.className = "handoff-verify";
+        let codeInput = null;
+        if (ticket.handoffCode) {
+          codeInput = document.createElement("input");
+          codeInput.placeholder = `Code (${ticket.handoffCode})`;
+          codeInput.maxLength = 8;
+          codeInput.setAttribute("aria-label", "Optional handoff verification code");
+          wrap.append(codeInput);
+        }
+        const primary = document.createElement("button");
+        primary.type = "button";
+        primary.className = "btn-primary btn-sm";
+        primary.textContent = "Record delivery";
+        primary.addEventListener("click", () => {
+          const payload = { ticketId };
+          if (codeInput && codeInput.value.trim()) {
+            payload.handoffCode = codeInput.value.trim().toUpperCase();
+          }
+          runDeskAction("recordDelivery", payload);
+        });
+        wrap.append(primary);
+        controls.append(wrap);
       }
 
       const cancel = document.querySelector("#cancel-template").content.firstElementChild.cloneNode(true);
@@ -470,37 +646,231 @@
       for (const ticket of tickets) {
         counts.set(ticket.status, (counts.get(ticket.status) ?? 0) + 1);
       }
-      const order = ["Waiting", "Reserved", "Ready", "Delivered", "Cancelled"];
-      const pills = [];
+      const order = ["All", "Waiting", "Reserved", "Ready", "Delivered", "Cancelled"];
+      const buttons = [];
       for (const status of order) {
-        const count = counts.get(status) ?? 0;
-        if (count === 0) continue;
-        const pill = document.createElement("span");
-        pill.className = "summary-pill";
-        pill.dataset.kind = status;
-        pill.textContent = `${status}: ${count}`;
-        pills.push(pill);
+        const count = status === "All" ? tickets.length : (counts.get(status) ?? 0);
+        if (status !== "All" && count === 0) continue;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = status === statusFilter ? "btn-primary btn-sm" : "btn-quiet btn-sm";
+        btn.textContent = `${status}: ${count}`;
+        btn.addEventListener("click", () => {
+          statusFilter = status;
+          renderTicketList();
+        });
+        buttons.push(btn);
       }
-      ticketSummary.replaceChildren(...pills);
-      ticketSummary.hidden = pills.length === 0;
+      ticketSummary.replaceChildren(...buttons);
+    }
+
+    function renderTicketList() {
+      if (!workState) return;
+      const allSorted = [...(workState.tickets || [])].sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
+      renderTicketSummary(allSorted);
+
+      const query = ticketSearch.value.trim().toLowerCase();
+      const filtered = allSorted.filter((t) => {
+        if (statusFilter !== "All" && t.status !== statusFilter) return false;
+        if (!query) return true;
+        return `${t.id} ${t.pointId} ${t.householdId || ""} ${t.householdLabel || ""}`.toLowerCase().includes(query);
+      });
+
+      if (filtered.length === 0) {
+        const empty = document.createElement("p");
+        empty.className = "meta";
+        empty.textContent = allSorted.length === 0 ? "No household tickets registered yet." : "No matching tickets.";
+        ticketsContainer.replaceChildren(empty);
+      } else {
+        ticketsContainer.replaceChildren(...filtered.map((ticket) => renderTicket(ticket, workState)));
+      }
+    }
+
+    function renderRelayTab() {
+      const byId = new Map((workState.catalog || []).map((v) => [v.id, v]));
+      const incoming = (workState.pledges || []).filter((p) => p.status === "Incoming");
+      deskPledgesList.replaceChildren();
+      if (incoming.length === 0) {
+        const p = document.createElement("p");
+        p.className = "meta";
+        p.textContent = "No active incoming donor pledges.";
+        deskPledgesList.append(p);
+      } else {
+        for (const pledge of incoming) {
+          const card = document.createElement("div");
+          card.className = "op-card";
+          const v = byId.get(pledge.variantId);
+          const title = document.createElement("strong");
+          title.textContent = v ? `${pledge.qty} x ${variantLabel(v)}` : `${pledge.qty} x ${pledge.variantId}`;
+          const meta = document.createElement("p");
+          meta.className = "meta";
+          meta.textContent = `${pledge.id} · ETA: ${pledge.etaLabel}`;
+          const row = document.createElement("div");
+          row.className = "actions-row";
+          const intakeBtn = document.createElement("button");
+          intakeBtn.type = "button";
+          intakeBtn.className = "btn-sm btn-primary";
+          intakeBtn.textContent = "Record arrival";
+          intakeBtn.addEventListener("click", async () => {
+            await runDeskAction("confirmIntake", { variantId: pledge.variantId, qty: pledge.qty });
+            await runDeskAction("clearPledge", { pledgeId: pledge.id });
+          });
+          const clearBtn = document.createElement("button");
+          clearBtn.type = "button";
+          clearBtn.className = "btn-sm btn-quiet";
+          clearBtn.textContent = "Clear";
+          clearBtn.addEventListener("click", () => runDeskAction("clearPledge", { pledgeId: pledge.id }));
+          row.append(intakeBtn, clearBtn);
+          card.append(title, meta, row);
+          deskPledgesList.append(card);
+        }
+      }
+
+      renderTimeline(deskTimeline, workState.activity || []);
+
+      const tickets = workState.tickets || [];
+      deskHhRows.replaceChildren();
+      const households = workState.households || [];
+      if (households.length === 0) {
+        const row = deskHhRows.insertRow();
+        const cell = row.insertCell();
+        cell.colSpan = 6;
+        cell.className = "meta";
+        cell.textContent = "No households registered by mediators yet.";
+      } else {
+        for (const hh of households) {
+          const linked = tickets.filter((t) => t.householdId === hh.id);
+          const delivered = linked.filter((t) => t.status === "Delivered").length;
+          const row = deskHhRows.insertRow();
+          row.insertCell().textContent = hh.id;
+          row.insertCell().textContent = hh.alias;
+          row.insertCell().textContent = hh.area;
+          const m = row.insertCell(); m.className = "number"; m.textContent = `${hh.membersCount} (${hh.childrenCount}ch)`;
+          const r = row.insertCell(); r.className = "number"; r.textContent = String(linked.length);
+          const d = row.insertCell(); d.className = "number"; d.textContent = String(delivered);
+        }
+      }
+    }
+
+    function renderVerificationTab() {
+      const ngo = workState.ngoProfile || {};
+      ngoForm.elements.name.value = ngo.name || "";
+      ngoForm.elements.registrationId.value = ngo.registrationId || "";
+      ngoForm.elements.hours.value = ngo.hours || "";
+
+      const ops = (workState.operators || []).filter((op) => op.role === "mediator");
+      const pending = ops.filter((op) => op.status === "Pending");
+      const managed = ops.filter((op) => op.status !== "Pending");
+
+      pendingOpsList.replaceChildren();
+      if (pending.length === 0) {
+        const p = document.createElement("p");
+        p.className = "meta";
+        p.textContent = "No pending mediator applications.";
+        pendingOpsList.append(p);
+      } else {
+        for (const op of pending) {
+          const card = document.createElement("div");
+          card.className = "op-card";
+          const title = document.createElement("strong");
+          title.textContent = `${op.label}${op.orgName ? ` (${op.orgName})` : ""}`;
+          const meta = document.createElement("p");
+          meta.className = "meta";
+          meta.textContent = `Gate: ${op.pointId || "any"} · Contact: ${op.contactHint || "—"} ${op.note ? `· ${op.note}` : ""}`;
+          const row = document.createElement("div");
+          row.className = "actions-row";
+          const approveBtn = document.createElement("button");
+          approveBtn.type = "button";
+          approveBtn.className = "btn-sm btn-primary";
+          approveBtn.textContent = "Approve & issue pass";
+          approveBtn.addEventListener("click", () => decideOperator(op.actorId, "approve", op.label));
+          const rejectBtn = document.createElement("button");
+          rejectBtn.type = "button";
+          rejectBtn.className = "btn-sm btn-danger";
+          rejectBtn.textContent = "Reject";
+          rejectBtn.addEventListener("click", () => decideOperator(op.actorId, "reject", op.label));
+          row.append(approveBtn, rejectBtn);
+          card.append(title, meta, row);
+          pendingOpsList.append(card);
+        }
+      }
+
+      activeOpsList.replaceChildren();
+      if (managed.length === 0) {
+        const p = document.createElement("p");
+        p.className = "meta";
+        p.textContent = "No mediators registered.";
+        activeOpsList.append(p);
+      } else {
+        for (const op of managed) {
+          const card = document.createElement("div");
+          card.className = "op-card";
+          const head = document.createElement("div");
+          head.className = "ticket-header";
+          const left = document.createElement("div");
+          const title = document.createElement("strong");
+          title.textContent = `${op.label} (${op.actorId})`;
+          const meta = document.createElement("p");
+          meta.className = "meta";
+          meta.textContent = `${op.orgName || "Core team"} · Gate: ${op.pointId || "all"}`;
+          left.append(title, meta);
+          const badge = document.createElement("span");
+          badge.className = `pill ${statusPillClass(op.status)}`;
+          badge.textContent = op.status;
+          head.append(left, badge);
+          card.append(head);
+
+          if (op.status === "Verified" || op.status === "Suspended") {
+            const row = document.createElement("div");
+            row.className = "actions-row";
+            if (op.status === "Verified") {
+              const rotateBtn = document.createElement("button");
+              rotateBtn.type = "button";
+              rotateBtn.className = "btn-sm";
+              rotateBtn.textContent = "Rotate pass";
+              rotateBtn.addEventListener("click", () => decideOperator(op.actorId, "rotate", op.label));
+              const suspBtn = document.createElement("button");
+              suspBtn.type = "button";
+              suspBtn.className = "btn-sm btn-danger";
+              suspBtn.textContent = "Suspend";
+              suspBtn.addEventListener("click", () => decideOperator(op.actorId, "suspend", op.label));
+              row.append(rotateBtn, suspBtn);
+            } else {
+              const reactBtn = document.createElement("button");
+              reactBtn.type = "button";
+              reactBtn.className = "btn-sm btn-primary";
+              reactBtn.textContent = "Reactivate";
+              reactBtn.addEventListener("click", () => decideOperator(op.actorId, "reactivate", op.label));
+              row.append(reactBtn);
+            }
+            card.append(row);
+          }
+          activeOpsList.append(card);
+        }
+      }
     }
 
     function renderWorkspace() {
       if (!workState) return;
+      const tickets = workState.tickets || [];
+      const waiting = tickets.filter((t) => t.status === "Waiting").length;
+      const active = tickets.filter((t) => t.status === "Reserved" || t.status === "Ready").length;
+      const delivered = tickets.filter((t) => t.status === "Delivered").length;
+      const pendingOps = (workState.operators || []).filter((op) => op.status === "Pending").length;
+      const incomingPledges = (workState.pledges || []).filter((p) => p.status === "Incoming").length;
+
+      kpiWaiting.textContent = String(waiting);
+      kpiReady.textContent = String(active);
+      kpiDelivered.textContent = String(delivered);
+      kpiVerify.textContent = String(pendingOps + incomingPledges);
+
+      renderTicketList();
       renderStock(workState);
       renderIntakeOptions(workState.catalog || []);
+      renderRelayTab();
+      renderVerificationTab();
 
-      const sorted = [...(workState.tickets || [])].sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
-      renderTicketSummary(sorted);
-      if (sorted.length === 0) {
-        const empty = document.createElement("p");
-        empty.className = "meta";
-        empty.textContent = "No household tickets registered yet.";
-        ticketsContainer.replaceChildren(empty);
-      } else {
-        ticketsContainer.replaceChildren(...sorted.map((ticket) => renderTicket(ticket, workState)));
-      }
-      deskUpdatedAt.textContent = `Updated ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`;
+      deskUpdatedAt.textContent = `Updated ${formatTime(new Date())}`;
       refreshPendingBanner();
     }
 
@@ -544,6 +914,7 @@
         }
 
         workState = body;
+        liveSync?.setKnownVersion(body.driveVersion);
         authCard.hidden = true;
         workspaceEl.hidden = false;
         refreshBtn.hidden = false;
@@ -559,20 +930,16 @@
     }
 
     function describeCommit(receipt) {
-      const id = receipt?.result?.ticketId || receipt?.result?.variantId || "";
+      const id = receipt?.result?.ticketId || receipt?.result?.variantId || receipt?.result?.pledgeId || "";
       switch (receipt?.type) {
-        case "addVariant":
-          return { title: "Catalog item added.", sub: `Receipt ${receipt.operationId} (${id})` };
-        case "confirmIntake":
-          return { title: "Intake recorded and stock allocated.", sub: `Receipt ${receipt.operationId} (${id})` };
-        case "markPacked":
-          return { title: `Ticket ${id} marked Ready.`, sub: `Receipt ${receipt.operationId}` };
-        case "recordDelivery":
-          return { title: `Ticket ${id} marked Delivered.`, sub: `Receipt ${receipt.operationId}` };
-        case "cancelTicket":
-          return { title: `Ticket ${id} cancelled.`, sub: `Receipt ${receipt.operationId}` };
-        default:
-          return { title: "Action committed.", sub: `Receipt ${receipt?.operationId || ""}` };
+        case "addVariant": return { title: "Catalog item added.", sub: `Receipt ${receipt.operationId} (${id})` };
+        case "confirmIntake": return { title: "Intake recorded and stock allocated.", sub: `Receipt ${receipt.operationId} (${id})` };
+        case "markPacked": return { title: `Ticket ${id} marked Ready.`, sub: `Receipt ${receipt.operationId}` };
+        case "recordDelivery": return { title: `Ticket ${id} marked Delivered.`, sub: `Receipt ${receipt.operationId}` };
+        case "cancelTicket": return { title: `Ticket ${id} cancelled.`, sub: `Receipt ${receipt.operationId}` };
+        case "clearPledge": return { title: `Donor pledge ${id} cleared.`, sub: `Receipt ${receipt.operationId}` };
+        case "updateNgoProfile": return { title: "NGO verification profile updated.", sub: `Receipt ${receipt.operationId}` };
+        default: return { title: "Action committed.", sub: `Receipt ${receipt?.operationId || ""}` };
       }
     }
 
@@ -614,6 +981,8 @@
           }
           if (form) showFormMessage(form, message, true);
           showBanner("card-error", message);
+          showToast(response.status === 409 ? "warn" : "error", "Could not apply", message);
+          if (response.status === 409) await loadWork();
           return null;
         }
 
@@ -621,6 +990,7 @@
         refreshPendingBanner();
         const info = describeCommit(body);
         showBanner("card-accent", info.title, info.sub);
+        showToast("info", info.title, info.sub);
         await loadWork();
         return body;
       } catch {
@@ -639,13 +1009,63 @@
       const sameAction = existing &&
         existing.type === type &&
         JSON.stringify(existing.payload) === JSON.stringify(payload);
-      const op = {
+      return submitOperation({
         operationId: sameAction ? existing.operationId : newOperationId("desk"),
         type,
         payload,
-      };
-      return submitOperation(op, form);
+      }, form);
     }
+
+    async function decideOperator(actorId, decision, label) {
+      const pass = getPass();
+      if (!pass || actionInFlight) return;
+      setControlsDisabled(true);
+      try {
+        const res = await fetch("/operators/decision", {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${pass}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ actorId, decision }),
+        });
+        const body = await res.json().catch(() => null);
+        if (!res.ok) {
+          showToast("error", "Verification failed", body?.error?.message || `HTTP ${res.status}`);
+          return;
+        }
+        if (body.pass) {
+          issuedPassTitle.textContent = `One-time pass issued for ${label} (${body.actorId})`;
+          issuedPassValue.textContent = body.pass;
+          issuedPassBox.hidden = false;
+        }
+        showToast("info", `Mediator ${body.status}`, `${label} (${body.actorId})`);
+        await loadWork();
+      } catch {
+        showToast("error", "Network error", "Could not update mediator status.");
+      } finally {
+        setControlsDisabled(false);
+      }
+    }
+
+    tabTickets.addEventListener("click", () => switchTab("tickets"));
+    tabStock.addEventListener("click", () => switchTab("stock"));
+    tabRelay.addEventListener("click", () => switchTab("relay"));
+    tabVerify.addEventListener("click", () => switchTab("verify"));
+    ticketSearch.addEventListener("input", renderTicketList);
+
+    copyPassBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(issuedPassValue.textContent);
+        showToast("info", "Copied", "Share privately with the verified mediator.");
+      } catch {
+        showToast("warn", "Copy manually", "Select the pass text above.");
+      }
+    });
+    dismissPassBtn.addEventListener("click", () => {
+      issuedPassValue.textContent = "";
+      issuedPassBox.hidden = true;
+    });
 
     authForm.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -708,6 +1128,23 @@
           chosen ? `Recorded ${payload.qty} for ${variantLabel(chosen)}.` : `Recorded ${payload.qty}.`,
         );
       }
+    });
+
+    ngoForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const fd = new FormData(ngoForm);
+      await runDeskAction("updateNgoProfile", {
+        name: String(fd.get("name") || "").trim(),
+        registrationId: String(fd.get("registrationId") || "").trim(),
+        hours: String(fd.get("hours") || "").trim(),
+      });
+    });
+
+    liveSync = createLiveSync({
+      onUpdate: () => {
+        if (getPass() && !actionInFlight) return loadWork();
+      },
+      statusEl: livePill,
     });
 
     if (getPass()) {

@@ -4,155 +4,96 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Donor · RaahatSetu</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
   <style>
-    main { max-width: 50rem; margin: 1.75rem auto 4rem; padding: 1.25rem; }
-    .topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 1.25rem; }
-    .topbar a { font-weight: 600; text-decoration: none; }
-    .topbar a:hover { text-decoration: underline; }
-    .topbar-right { display: flex; align-items: center; gap: 0.75rem; }
-    .updated-at { font-size: 0.84rem; color: var(--muted); }
-    h1 { font-size: clamp(1.8rem, 4vw, 2.35rem); margin: 0 0 0.45rem; }
-    .lead { color: var(--muted); margin: 0 0 1.35rem; max-width: 42rem; }
-    .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 1rem 1.2rem;
-      margin-bottom: 1.05rem;
-      box-shadow: var(--shadow-sm);
-    }
-    .card h2 { font-size: 1.05rem; margin: 0 0 0.35rem; }
-    .card-accent {
-      border-color: var(--accent);
-      background: linear-gradient(180deg, #eff7f4 0%, #f7fbfa 100%);
-    }
-    .card-muted { background: var(--surface-muted); box-shadow: none; }
-    .card-error { border-color: var(--error-border); background: var(--error-bg); color: var(--error-text); }
-    .meta { color: var(--muted); font-size: 0.9rem; margin: 0.25rem 0 0; }
-    .stats {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 0.75rem;
-      margin-bottom: 1.05rem;
-    }
-    .stat-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 0.8rem 1rem;
-      box-shadow: var(--shadow-sm);
-    }
-    .stat-value {
-      font-size: 1.55rem;
-      font-weight: 700;
-      line-height: 1.15;
-      color: var(--text);
-      font-variant-numeric: tabular-nums;
-    }
-    .stat-card.is-highlight .stat-value { color: var(--accent); }
-    .stat-label { font-size: 0.82rem; color: var(--muted); margin-top: 0.2rem; }
+    .topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 1rem; }
     .summary-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
-    .pill {
-      display: inline-block;
-      border-radius: 999px;
-      padding: 0.2rem 0.68rem;
-      font-size: 0.84rem;
-      font-weight: 600;
-      white-space: nowrap;
-    }
-    .pill-good { background: var(--accent); color: #ffffff; }
-    .pill-zero { background: #eceee9; color: #4e5f62; }
-    .pill-count { background: #e3ece9; color: var(--accent-dark); }
-    .list { margin: 0.65rem 0 0; padding-left: 1.2rem; }
-    .list li { margin: 0.35rem 0; line-height: 1.45; }
-    .dropoff-grid { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.4rem 1rem; }
-    button {
-      font: inherit;
-      font-size: 0.9rem;
-      font-weight: 600;
-      color: var(--accent);
-      background: var(--surface);
-      border: 1px solid var(--accent);
-      border-radius: 8px;
-      padding: 0.4rem 0.9rem;
-      cursor: pointer;
-    }
-    button:hover { background: var(--accent-soft); }
-    button:disabled { opacity: 0.6; cursor: wait; }
-    .check-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.65rem; margin-top: 0.55rem; }
-    select {
-      font: inherit;
-      color: var(--text);
-      background: var(--bg);
-      border: 1px solid var(--border-strong);
-      border-radius: 8px;
-      padding: 0.48rem 0.7rem;
-      min-width: 15rem;
-      max-width: 100%;
+    .list { margin: 0.6rem 0 0; padding-left: 1.2rem; }
+    .list li { margin: 0.35rem 0; }
+    .check-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 5.5rem 10rem auto;
+      gap: 0.55rem;
+      align-items: end;
+      margin-top: 0.65rem;
     }
     .check-result-box {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       gap: 0.6rem;
-      margin-top: 0.8rem;
-      padding: 0.65rem 0.85rem;
-      border-radius: 9px;
+      margin-top: 0.85rem;
+      padding: 0.7rem 0.85rem;
+      border-radius: 10px;
       background: var(--surface-muted);
       border: 1px solid var(--border);
     }
-    .check-result-box.is-helpful {
-      background: var(--accent-soft);
-      border-color: #9dc5ba;
+    .check-result-box.is-helpful { background: var(--accent-soft); border-color: #b7d5cd; }
+    .check-result { margin: 0; font-weight: 600; }
+    .pledge-chip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding: 0.5rem 0.75rem;
+      border-radius: 8px;
+      background: var(--surface-muted);
+      border: 1px solid var(--border);
+      margin-top: 0.45rem;
+      font-size: 0.9rem;
     }
-    .check-result { margin: 0; font-weight: 600; font-size: 0.95rem; }
-    .table-wrap { overflow-x: auto; margin-top: 0.5rem; }
-    table { width: 100%; border-collapse: collapse; text-align: left; }
-    th, td { padding: 0.65rem 0.55rem; border-bottom: 1px solid #e4e7e2; vertical-align: middle; }
-    th { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
-    tbody tr:hover td { background: #fafaf7; }
-    tr.helpful td { background: var(--accent-soft); font-weight: 600; }
-    tr.helpful:hover td { background: #e3f1ec; }
-    tr:last-child td { border-bottom: none; }
-    .sr-only {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip: rect(0, 0, 0, 0);
-      white-space: nowrap;
-    }
-    [hidden] { display: none !important; }
-    @media (max-width: 560px) {
-      .stats { grid-template-columns: minmax(0, 1fr); gap: 0.55rem; }
-      .stat-card { display: flex; align-items: baseline; justify-content: space-between; padding: 0.65rem 0.9rem; }
-      .stat-label { margin-top: 0; }
-      select { width: 100%; min-width: 0; }
+    tr.helpful td { background: #f1f7f5; font-weight: 600; }
+    label.field { display: grid; gap: 0.25rem; font-size: 0.86rem; font-weight: 600; }
+    @media (max-width: 720px) {
+      .check-grid { grid-template-columns: minmax(0, 1fr) 1fr; }
+      .check-grid button { grid-column: 1 / -1; width: 100%; }
     }
   </style>
 </head>
 <body>
   <main>
     <div class="topbar">
-      <a href="/">&larr; RaahatSetu</a>
-      <div class="topbar-right">
-        <span id="updated-at" class="updated-at" aria-live="polite"></span>
+      <div>
+        <h1>What should I bring today?</h1>
+        <p class="lead" style="margin-bottom: 0;">Compare which single winter item lets the verified NGO complete a waiting household kit right now.</p>
+      </div>
+      <div style="display: flex; align-items: center; gap: 0.65rem;">
+        <span id="updated-at" class="meta" style="margin: 0;" aria-live="polite"></span>
         <button id="refresh-btn" type="button">Refresh</button>
       </div>
     </div>
 
-    <h1>What should I bring today?</h1>
-    <p class="lead">Compare which single winter item would let the NGO complete a waiting household kit at the current stock level.</p>
-
-    <section id="dropoff-card" class="card card-muted" aria-label="Drop-off location" hidden>
-      <div class="dropoff-grid">
+    <section id="dropoff-card" class="card card-muted" aria-label="Verified NGO drop-off location" hidden>
+      <div class="summary-header">
         <div>
-          <h2 style="margin-bottom: 0.2rem;">Drop-off point</h2>
-          <p id="dropoff-label" style="margin: 0; font-weight: 600;"></p>
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem;">
+            <h2 id="dropoff-label" style="margin: 0;">Drop-off point</h2>
+            <span class="pill pill-verified">Verified NGO</span>
+          </div>
           <p id="dropoff-address" class="meta"></p>
+          <p id="ngo-trust-line" class="meta"></p>
         </div>
-        <p class="meta" style="max-width: 18rem;">Public summary only. Viewing recommendations does not reserve stock.</p>
+        <span class="meta" style="margin: 0;">Public summary only — viewing recommendations never reserves stock.</span>
+      </div>
+    </section>
+
+    <section id="stats-row" class="kpi-grid" aria-label="Drive summary" hidden>
+      <div class="kpi-card">
+        <div id="stat-waiting" class="kpi-value">0</div>
+        <div class="kpi-label">Waiting kits</div>
+      </div>
+      <div id="stat-helpful-card" class="kpi-card">
+        <div id="stat-helpful" class="kpi-value">0</div>
+        <div class="kpi-label">Single items that help</div>
+      </div>
+      <div class="kpi-card">
+        <div id="stat-delivered" class="kpi-value">0</div>
+        <div class="kpi-label">Kits delivered</div>
+      </div>
+      <div class="kpi-card">
+        <div id="stat-pledges" class="kpi-value">0</div>
+        <div class="kpi-label">Incoming pledges</div>
       </div>
     </section>
 
@@ -160,36 +101,32 @@
       <p id="status-text" style="margin: 0;">Checking current needs…</p>
     </section>
 
-    <section id="stats-row" class="stats" aria-label="Drive summary" hidden>
-      <div class="stat-card">
-        <div id="stat-waiting" class="stat-value">0</div>
-        <div class="stat-label">Waiting kits</div>
-      </div>
-      <div id="stat-helpful-card" class="stat-card">
-        <div id="stat-helpful" class="stat-value">0</div>
-        <div class="stat-label">Single items that help</div>
-      </div>
-      <div class="stat-card">
-        <div id="stat-catalog" class="stat-value">0</div>
-        <div class="stat-label">Catalog items</div>
-      </div>
-    </section>
-
     <section id="summary-card" class="card" aria-live="polite" hidden>
       <div class="summary-header">
         <h2 id="summary-title">Current recommendation</h2>
-        <span id="waiting-badge" class="pill pill-count"></span>
+        <span id="waiting-badge" class="pill pill-reserved"></span>
       </div>
-      <p id="summary-body" style="margin: 0.5rem 0 0;"></p>
+      <p id="summary-body" style="margin: 0.45rem 0 0;"></p>
       <ul id="summary-list" class="list" hidden></ul>
     </section>
 
-    <section id="check-card" class="card" aria-label="Check one item" hidden>
-      <h2>Check one item</h2>
-      <div class="check-row">
-        <label for="item-select">If I bring 1:</label>
-        <select id="item-select"></select>
+    <section id="check-card" class="card" aria-label="Simulate and pledge an item" hidden>
+      <div class="summary-header">
+        <h2>Simulate &amp; pledge a drop-off</h2>
+        <span class="meta" style="margin: 0;">Pledging alerts the NGO desk without locking stock.</span>
       </div>
+      <form id="pledge-form" class="check-grid">
+        <label class="field">If I bring item
+          <select id="item-select" name="variantId"></select>
+        </label>
+        <label class="field">Qty
+          <input id="pledge-qty" name="qty" type="number" min="1" max="20" step="1" value="1" required>
+        </label>
+        <label class="field">Drop-off ETA
+          <input id="pledge-eta" name="etaLabel" maxlength="48" required value="Today 5 PM" placeholder="e.g. Today 5 PM">
+        </label>
+        <button id="pledge-btn" type="submit" class="btn-primary">I can bring this</button>
+      </form>
       <div id="check-result-box" class="check-result-box">
         <span id="check-badge" class="pill pill-zero">0 kits</span>
         <p id="check-result" class="check-result" aria-live="polite"></p>
@@ -197,11 +134,13 @@
     </section>
 
     <section id="table-card" class="card" aria-label="All winter items" hidden>
-      <div class="summary-header">
-        <h2>All catalog items</h2>
-        <span class="meta" style="margin: 0;">No raw NGO stock counts exposed</span>
+      <div class="summary-header" style="margin-bottom: 0.5rem;">
+        <div>
+          <h2 style="margin: 0;">All catalog items</h2>
+          <p class="meta">Each row simulates adding 1 unit to current stock. Raw NGO stock counts stay private.</p>
+        </div>
+        <span id="stat-catalog" class="pill pill-delivered">0 items</span>
       </div>
-      <p class="meta" style="margin-bottom: 0.5rem;">Each row simulates adding one unit to the current stock without reserving anything.</p>
       <div class="table-wrap">
         <table>
           <caption class="sr-only">Comparison of how many additional waiting kits one unit of each item completes</caption>
@@ -217,20 +156,40 @@
         </table>
       </div>
     </section>
+
+    <section class="grid-2">
+      <article class="card" aria-label="Incoming donor pledges">
+        <h2 style="margin-bottom: 0.3rem;">Incoming donor pledges</h2>
+        <p class="meta" style="margin-bottom: 0.5rem;">Donors currently en route so helpers can avoid duplicate trips.</p>
+        <div id="pledges-list"></div>
+      </article>
+
+      <article class="card" aria-label="Public relay activity">
+        <h2 style="margin-bottom: 0.3rem;">Live drive relay</h2>
+        <p class="meta" style="margin-bottom: 0.5rem;">Real-time anonymized milestones across the drive.</p>
+        <ul id="donor-timeline" class="timeline"></ul>
+      </article>
+    </section>
   </main>
 
-  <script>
+  <script type="module">
+    import { createLiveSync, formatTime, mountNav, renderTimeline, showToast } from "/ui.js";
+
+    const { livePill } = mountNav("/donor");
     const refreshBtn = document.getElementById("refresh-btn");
     const updatedAt = document.getElementById("updated-at");
     const dropOffCard = document.getElementById("dropoff-card");
     const dropOffLabel = document.getElementById("dropoff-label");
     const dropOffAddress = document.getElementById("dropoff-address");
+    const ngoTrustLine = document.getElementById("ngo-trust-line");
     const statusCard = document.getElementById("status-card");
     const statusText = document.getElementById("status-text");
     const statsRow = document.getElementById("stats-row");
     const statWaiting = document.getElementById("stat-waiting");
     const statHelpfulCard = document.getElementById("stat-helpful-card");
     const statHelpful = document.getElementById("stat-helpful");
+    const statDelivered = document.getElementById("stat-delivered");
+    const statPledges = document.getElementById("stat-pledges");
     const statCatalog = document.getElementById("stat-catalog");
     const summaryCard = document.getElementById("summary-card");
     const summaryTitle = document.getElementById("summary-title");
@@ -239,13 +198,20 @@
     const summaryList = document.getElementById("summary-list");
     const checkCard = document.getElementById("check-card");
     const itemSelect = document.getElementById("item-select");
+    const pledgeForm = document.getElementById("pledge-form");
+    const pledgeQty = document.getElementById("pledge-qty");
+    const pledgeEta = document.getElementById("pledge-eta");
+    const pledgeBtn = document.getElementById("pledge-btn");
     const checkResultBox = document.getElementById("check-result-box");
     const checkBadge = document.getElementById("check-badge");
     const checkResult = document.getElementById("check-result");
     const tableCard = document.getElementById("table-card");
     const variantsBody = document.getElementById("variants-body");
+    const pledgesList = document.getElementById("pledges-list");
+    const donorTimeline = document.getElementById("donor-timeline");
 
     let currentVariants = [];
+    let liveSync = null;
 
     function plural(count, singular, pluralWord = singular + "s") {
       return count === 1 ? singular : pluralWord;
@@ -269,23 +235,46 @@
       const isHelpful = effect > 0;
       checkResultBox.className = isHelpful ? "check-result-box is-helpful" : "check-result-box";
       checkBadge.className = isHelpful ? "pill pill-good" : "pill pill-zero";
-      checkBadge.textContent = isHelpful
-        ? `+${effect} ${plural(effect, "kit")}`
-        : "0 kits";
+      checkBadge.textContent = isHelpful ? `+${effect} ${plural(effect, "kit")}` : "0 kits";
       checkResult.textContent = `Bringing 1 ${formatVariant(selected)} completes ${kitLabel(effect)}.`;
     }
 
-    function formatTime(date) {
-      return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    function renderPledges(pledges, byId) {
+      pledgesList.replaceChildren();
+      if (!Array.isArray(pledges) || pledges.length === 0) {
+        const empty = document.createElement("p");
+        empty.className = "meta";
+        empty.textContent = "No active incoming pledges right now.";
+        pledgesList.append(empty);
+        return;
+      }
+      for (const pledge of pledges) {
+        const chip = document.createElement("div");
+        chip.className = "pledge-chip";
+        const variant = byId.get(pledge.variantId);
+        const left = document.createElement("span");
+        left.textContent = variant
+          ? `${pledge.qty} x ${formatVariant(variant)}`
+          : `${pledge.qty} x ${pledge.variantId}`;
+        const right = document.createElement("span");
+        right.className = "pill pill-info";
+        right.textContent = pledge.etaLabel;
+        chip.append(left, right);
+        pledgesList.append(chip);
+      }
     }
 
-    function renderNeeds(data) {
+    function renderNeeds(data, relay) {
       statusCard.hidden = true;
       statusCard.className = "card";
 
       const dropOff = data.dropOff ?? {};
+      const ngo = relay?.ngoProfile || {};
       dropOffLabel.textContent = dropOff.label || "NGO drop-off point";
       dropOffAddress.textContent = dropOff.address || "";
+      ngoTrustLine.textContent = ngo.name
+        ? `${ngo.name} (${ngo.registrationId || "Verified"}) · ${ngo.hours || ""}`
+        : "";
       dropOffCard.hidden = false;
 
       const waitingCount = Number(data.waitingCount ?? 0);
@@ -295,16 +284,18 @@
       currentVariants = variants;
 
       const helpful = variants.filter((variant) => variant.additionalKits > 0);
+      const pledges = relay?.pledges || [];
       statWaiting.textContent = String(waitingCount);
       statHelpful.textContent = String(helpful.length);
-      statCatalog.textContent = String(variants.length);
-      statHelpfulCard.className = helpful.length > 0 ? "stat-card is-highlight" : "stat-card";
+      statDelivered.textContent = String(relay?.stats?.deliveredKits ?? 0);
+      statPledges.textContent = String(pledges.length);
+      statCatalog.textContent = `${variants.length} items`;
+      statHelpfulCard.className = helpful.length > 0 ? "kpi-card is-highlight" : "kpi-card";
       statsRow.hidden = false;
 
       summaryList.replaceChildren();
       summaryList.hidden = true;
       summaryCard.hidden = false;
-
       waitingBadge.textContent = `${waitingCount} waiting ${plural(waitingCount, "kit")}`;
 
       if (waitingCount === 0) {
@@ -336,8 +327,8 @@
           const variant = byId.get(gap.variantId);
           const li = document.createElement("li");
           li.textContent = variant
-            ? `${gap.qty} × ${formatVariant(variant)}`
-            : `${gap.qty} × ${gap.variantId}`;
+            ? `${gap.qty} x ${formatVariant(variant)}`
+            : `${gap.qty} x ${gap.variantId}`;
           summaryList.append(li);
         }
         summaryList.hidden = false;
@@ -356,11 +347,8 @@
           option.textContent = formatVariant(variant);
           itemSelect.append(option);
         }
-        if (byId.has(previousId)) {
-          itemSelect.value = previousId;
-        } else if (helpful.length > 0) {
-          itemSelect.value = helpful[0].id;
-        }
+        if (byId.has(previousId)) itemSelect.value = previousId;
+        else if (helpful.length > 0) itemSelect.value = helpful[0].id;
         renderSelectedCheck();
         checkCard.hidden = false;
 
@@ -396,6 +384,8 @@
         tableCard.hidden = true;
       }
 
+      renderPledges(pledges, byId);
+      renderTimeline(donorTimeline, relay?.activity || []);
       updatedAt.textContent = `Updated ${formatTime(new Date())}`;
     }
 
@@ -420,15 +410,21 @@
         statusCard.hidden = false;
       }
       try {
-        const response = await fetch("/needs", { cache: "no-store" });
-        const body = await response.json().catch(() => null);
-        if (!response.ok) {
-          const msg = body?.error?.message || `Unable to load current needs (HTTP ${response.status}).`;
-          renderError(msg);
+        const [needsRes, relayRes] = await Promise.all([
+          fetch("/needs", { cache: "no-store" }),
+          fetch("/relay", { cache: "no-store" }).catch(() => null),
+        ]);
+        const body = await needsRes.json().catch(() => null);
+        if (!needsRes.ok) {
+          renderError(body?.error?.message || `Unable to load current needs (HTTP ${needsRes.status}).`);
           return;
         }
-        renderNeeds(body);
-      } catch (_err) {
+        const relay = relayRes && relayRes.ok ? await relayRes.json().catch(() => null) : null;
+        if (typeof relay?.version === "number") {
+          liveSync?.setKnownVersion(relay.version);
+        }
+        renderNeeds(body, relay);
+      } catch {
         renderError("Could not reach the server. Check your connection and click Refresh.");
       } finally {
         refreshBtn.disabled = false;
@@ -436,8 +432,36 @@
       }
     }
 
+    pledgeForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      pledgeBtn.disabled = true;
+      try {
+        const res = await fetch("/pledges", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            variantId: itemSelect.value,
+            qty: Number(pledgeQty.value),
+            etaLabel: pledgeEta.value.trim(),
+          }),
+        });
+        const body = await res.json().catch(() => null);
+        if (!res.ok) {
+          showToast("error", "Pledge failed", body?.error?.message || `HTTP ${res.status}`);
+          return;
+        }
+        showToast("info", "Drop-off pledged", `Reference ${body.pledgeId} shared with NGO desk.`);
+        await loadNeeds();
+      } catch {
+        showToast("error", "Network error", "Could not submit pledge.");
+      } finally {
+        pledgeBtn.disabled = false;
+      }
+    });
+
     itemSelect.addEventListener("change", renderSelectedCheck);
     refreshBtn.addEventListener("click", loadNeeds);
+    liveSync = createLiveSync({ onUpdate: loadNeeds, statusEl: livePill });
     loadNeeds();
   </script>
 </body>
