@@ -727,9 +727,10 @@
           let pCodeInput = null;
           if (ticket.handoffCode) {
             pCodeInput = document.createElement("input");
-            pCodeInput.placeholder = `Code (${ticket.handoffCode})`;
+            pCodeInput.placeholder = "4-char code";
             pCodeInput.maxLength = 8;
-            pCodeInput.setAttribute("aria-label", "Optional handoff code for partial delivery");
+            pCodeInput.required = true;
+            pCodeInput.setAttribute("aria-label", "Required 4-character household handoff verification code");
             partialActions.append(pCodeInput);
           }
           const pBtn = document.createElement("button");
@@ -745,8 +746,14 @@
               return;
             }
             const payload = { ticketId, lines: linesToDeliver };
-            if (pCodeInput && pCodeInput.value.trim()) {
-              payload.handoffCode = pCodeInput.value.trim().toUpperCase();
+            if (pCodeInput) {
+              const code = pCodeInput.value.trim().toUpperCase();
+              if (!code) {
+                showToast("warn", "Handoff code required", "Ask the family/mediator for their 4-character code.");
+                pCodeInput.focus();
+                return;
+              }
+              payload.handoffCode = code;
             }
             runDeskAction("deliverPartial", payload);
           });
@@ -767,9 +774,10 @@
         let codeInput = null;
         if (ticket.handoffCode) {
           codeInput = document.createElement("input");
-          codeInput.placeholder = `Code (${ticket.handoffCode})`;
+          codeInput.placeholder = "4-char code";
           codeInput.maxLength = 8;
-          codeInput.setAttribute("aria-label", "Optional handoff verification code");
+          codeInput.required = true;
+          codeInput.setAttribute("aria-label", "Required 4-character household handoff verification code");
           wrap.append(codeInput);
         }
         const primary = document.createElement("button");
@@ -778,8 +786,14 @@
         primary.textContent = "Record delivery";
         primary.addEventListener("click", () => {
           const payload = { ticketId };
-          if (codeInput && codeInput.value.trim()) {
-            payload.handoffCode = codeInput.value.trim().toUpperCase();
+          if (codeInput) {
+            const code = codeInput.value.trim().toUpperCase();
+            if (!code) {
+              showToast("warn", "Handoff code required", "Ask the family/mediator for their 4-character code.");
+              codeInput.focus();
+              return;
+            }
+            payload.handoffCode = code;
           }
           runDeskAction("recordDelivery", payload);
         });

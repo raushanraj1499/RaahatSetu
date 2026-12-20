@@ -412,10 +412,14 @@ test("cancelTicket rejects a Delivered ticket without changing the draft", () =>
   assert.deepEqual(draft, before);
 });
 
-test("recordDelivery verifies optional handoffCode, and clearPledge / updateNgoProfile / buildPublicRelay work cleanly", () => {
+test("recordDelivery enforces family handoffCode when present, allows code-free unlinked tickets, and clearPledge / updateNgoProfile / buildPublicRelay work cleanly", () => {
   const { draft, ticket } = readyTicket();
   ticket.handoffCode = "K9M4";
 
+  assert.throws(
+    () => applyDeskAction(draft, deskActor, "recordDelivery", { ticketId: ticket.id }),
+    { status: 400, code: "HANDOFF_CODE_REQUIRED" },
+  );
   assert.throws(
     () => applyDeskAction(draft, deskActor, "recordDelivery", { ticketId: ticket.id, handoffCode: "XXXX" }),
     { status: 409, code: "INVALID_TRANSITION" },
@@ -425,6 +429,14 @@ test("recordDelivery verifies optional handoffCode, and clearPledge / updateNgoP
   const delivered = applyDeskAction(draft, deskActor, "recordDelivery", { ticketId: ticket.id, handoffCode: "k9m4" });
   assert.deepEqual(delivered, { ticketId: ticket.id });
   assert.equal(ticket.status, "Delivered");
+
+  // Unlinked tickets without a household handoffCode can still be delivered without a code.
+  const unlinked = readyTicket();
+  assert.equal(unlinked.ticket.handoffCode, undefined);
+  assert.deepEqual(applyDeskAction(unlinked.draft, deskActor, "recordDelivery", { ticketId: unlinked.ticket.id }), {
+    ticketId: unlinked.ticket.id,
+  });
+  assert.equal(unlinked.ticket.status, "Delivered");
 
   draft.pledges = [{ id: "PLG-001", variantId: "sweater-child-m", qty: 1, etaLabel: "Today 5 PM", status: "Incoming" }];
   assert.deepEqual(applyDeskAction(draft, deskActor, "clearPledge", { pledgeId: "PLG-001" }), { pledgeId: "PLG-001" });
@@ -445,12 +457,19 @@ test("recordDelivery verifies optional handoffCode, and clearPledge / updateNgoP
   assert.equal("stock" in relay, false);
 });
 
-test("deliverPartial hands off available items without blocking on missing items, and confirmBatchIntake commits bulk truckload atomically", () => {
+test("deliverPartial hands off available items without blocking on missing items, enforces handoffCode, and confirmBatchIntake commits bulk truckload atomically", () => {
   const draft = createDemoDrive();
   draft.tickets[0].handoffCode = "AB12";
   // Available right now: blanket=2, shawl=1, socks=1, sweater-adult-m=1, sweater-child-m=0.
-  // Rejects bad handoffCode or out-of-stock item without changing draft.
+  // Rejects missing handoffCode, bad handoffCode, or out-of-stock item without changing draft.
   const snapshot = structuredClone(draft);
+  assert.throws(
+    () => applyDeskAction(draft, deskActor, "deliverPartial", {
+      ticketId: "RQ-001",
+      lines: [{ variantId: "blanket", qty: 1 }],
+    }),
+    { status: 400, code: "HANDOFF_CODE_REQUIRED" },
+  );
   assert.throws(
     () => applyDeskAction(draft, deskActor, "deliverPartial", {
       ticketId: "RQ-001",
@@ -462,6 +481,7 @@ test("deliverPartial hands off available items without blocking on missing items
   assert.throws(
     () => applyDeskAction(draft, deskActor, "deliverPartial", {
       ticketId: "RQ-001",
+      handoffCode: "ab12",
       lines: [{ variantId: "sweater-child-m", qty: 1 }],
     }),
     { status: 409, code: "INVALID_TRANSITION" },
@@ -483,7 +503,7 @@ test("deliverPartial hands off available items without blocking on missing items
   assert.deepEqual(draft.tickets[0].lines, [{ variantId: "sweater-child-m", qty: 1 }]);
   assert.equal(draft.tickets[0].partialDeliveries.length, 1);
 
-  // Deliver final remaining item once batch intake arrives -> completes ticket atomically.
+  // Deliver final remaining item once batch intake arrives -> completes ticket atomically (requires code).
   const batch = applyDeskAction(draft, deskActor, "confirmBatchIntake", {
     lines: [{ variantId: "sweater-child-m", qty: 10 }, { variantId: "blanket", qty: 25 }],
   });
@@ -491,159 +511,17 @@ test("deliverPartial hands off available items without blocking on missing items
   assert.equal(draft.stock["sweater-child-m"].received, 10);
   assert.equal(draft.stock.blanket.received, 27);
 
-  const finalPart = applyDeskAction(draft, deskActor, "deliverPartial", {
-    ticketId: "RQ-001",
-    lines: [{ variantId: "sweater-child-m", qty: 1 }],
-  });
-  assert.equal(finalPart.status, "Delivered");
-  assert.equal(draft.tickets[0].status, "Delivered");
-  assert.equal(draft.tickets[0].lines.length, 3);
-  assert.equal(draft.stock["sweater-child-m"].delivered, 1);
-});
-
-test("recordMassDistribution handles funded bulk camp drives and unreserved stock without touching Reserved kits", () => {
-  const { draft, ticket } = reservedTicket();
-  // Hold invariant check: Reserved ticket holds blanket:1, socks:1, sweater-child-m:1.
-  // Available stock in createDemoDrive was blanket:2, socks:1, sweater-child-m:0 before reserve -> available now: blanket:1, socks:0.
-  assert.equal(ticket.status, "Reserved");
-  assert.equal(draft.stock.socks.available, 0);
-
-  // Attempting to use "available" mode for socks fails (cannot siphon Reserved family socks!).
-  assert.throws(
-    () => applyDeskAction(draft, deskActor, "recordMassDistribution", {
-      location: "Kashmere Gate Camp",
-      source: "available",
-      recipientsCount: 10,
-      lines: [{ variantId: "socks", qty: 1 }],
-    }),
-    { status: 409, code: "INVALID_TRANSITION" },
-  );
-
-  // 1. Funded bulk purchase bought with org grants distributes straight at camp (no handoffCode needed).
-  const funded = applyDeskAction(draft, deskActor, "recordMassDistribution", {
-    location: "Sarai Kale Khan Rain Basera",
-    sponsorNote: "Tata Winter Grant",
-    source: "funded_procurement",
-    recipientsCount: 40,
-    lines: [{ variantId: "blanket", qty: 30 }, { variantId: "socks", qty: 40 }],
-  });
-  assert.equal(funded.campId, "CMP-001");
-  assert.equal(funded.totalUnits, 70);
-  assert.equal(draft.stock.blanket.delivered, 30);
-  assert.equal(draft.stock.socks.delivered, 40);
-  assert.equal(draft.stock.socks.available, 0);
-
-  // 2. Unreserved available mode moves blanket available:1 -> delivered.
-  const fromAvail = applyDeskAction(draft, deskActor, "recordMassDistribution", {
-    location: "Anand Vihar Chowk",
-    source: "available",
-    recipientsCount: 1,
-    lines: [{ variantId: "blanket", qty: 1 }],
-  });
-  assert.equal(fromAvail.campId, "CMP-002");
-  assert.equal(draft.stock.blanket.available, 0);
-  assert.equal(draft.stock.blanket.delivered, 31);
-
-  const relay = buildPublicRelay(draft);
-  assert.equal(relay.stats.massDrivesCount, 2);
-  assert.equal(relay.stats.massUnitsDelivered, 71);
-  assert.equal(relay.stats.massRecipientsCount, 41);
-  assert.equal(ticket.status, "Reserved");
-});
-
-test("cancelTicket leaves the full draft unchanged if a later stock line is missing", () => {
-  const { draft, ticket } = readyTicket();
-  delete draft.stock["sweater-child-m"];
-  const before = structuredClone(draft);
-
-  assert.throws(
-    () => applyDeskAction(draft, deskActor, "cancelTicket", { ticketId: ticket.id, returnCounted: true }),
-    { status: 409, code: "INVALID_TRANSITION" },
-  );
-  assert.deepEqual(draft, before);
-});
-
-test("recordDelivery verifies optional handoffCode, and clearPledge / updateNgoProfile / buildPublicRelay work cleanly", () => {
-  const { draft, ticket } = readyTicket();
-  ticket.handoffCode = "K9M4";
-
-  assert.throws(
-    () => applyDeskAction(draft, deskActor, "recordDelivery", { ticketId: ticket.id, handoffCode: "XXXX" }),
-    { status: 409, code: "INVALID_TRANSITION" },
-  );
-  assert.equal(ticket.status, "Ready");
-
-  const delivered = applyDeskAction(draft, deskActor, "recordDelivery", { ticketId: ticket.id, handoffCode: "k9m4" });
-  assert.deepEqual(delivered, { ticketId: ticket.id });
-  assert.equal(ticket.status, "Delivered");
-
-  draft.pledges = [{ id: "PLG-001", variantId: "sweater-child-m", qty: 1, etaLabel: "Today 5 PM", status: "Incoming" }];
-  assert.deepEqual(applyDeskAction(draft, deskActor, "clearPledge", { pledgeId: "PLG-001" }), { pledgeId: "PLG-001" });
-  assert.equal(draft.pledges[0].status, "Cleared");
-
-  const updatedNgo = applyDeskAction(draft, deskActor, "updateNgoProfile", {
-    name: "Seva Winter Collective",
-    registrationId: "NGO-2026-881",
-    hours: "8 AM - 8 PM",
-  });
-  assert.deepEqual(updatedNgo, { registrationId: "NGO-2026-881" });
-
-  const relay = buildPublicRelay(draft, { verifiedMediatorsCount: 3 });
-  assert.equal(relay.ngoProfile.name, "Seva Winter Collective");
-  assert.equal(relay.stats.deliveredKits, 1);
-  assert.equal(relay.stats.verifiedMediatorsCount, 3);
-  assert.equal("tickets" in relay, false);
-  assert.equal("stock" in relay, false);
-});
-
-test("deliverPartial hands off available items without blocking on missing items, and confirmBatchIntake commits bulk truckload atomically", () => {
-  const draft = createDemoDrive();
-  draft.tickets[0].handoffCode = "AB12";
-  // Available right now: blanket=2, shawl=1, socks=1, sweater-adult-m=1, sweater-child-m=0.
-  // Rejects bad handoffCode or out-of-stock item without changing draft.
-  const snapshot = structuredClone(draft);
-  assert.throws(
-    () => applyDeskAction(draft, deskActor, "deliverPartial", {
-      ticketId: "RQ-001",
-      handoffCode: "ZZZZ",
-      lines: [{ variantId: "blanket", qty: 1 }],
-    }),
-    { status: 409, code: "INVALID_TRANSITION" },
-  );
   assert.throws(
     () => applyDeskAction(draft, deskActor, "deliverPartial", {
       ticketId: "RQ-001",
       lines: [{ variantId: "sweater-child-m", qty: 1 }],
     }),
-    { status: 409, code: "INVALID_TRANSITION" },
+    { status: 400, code: "HANDOFF_CODE_REQUIRED" },
   );
-  assert.deepEqual(draft, snapshot);
-
-  // Deliver available Blanket + Socks now; keep Sweater (child-M) Waiting.
-  const partial = applyDeskAction(draft, deskActor, "deliverPartial", {
-    ticketId: "RQ-001",
-    handoffCode: "ab12",
-    lines: [{ variantId: "blanket", qty: 1 }, { variantId: "socks", qty: 1 }],
-  });
-  assert.equal(partial.status, "Waiting");
-  assert.equal(partial.remainingLinesCount, 1);
-  assert.equal(draft.stock.blanket.available, 1);
-  assert.equal(draft.stock.blanket.delivered, 1);
-  assert.equal(draft.stock.socks.available, 0);
-  assert.equal(draft.stock.socks.delivered, 1);
-  assert.deepEqual(draft.tickets[0].lines, [{ variantId: "sweater-child-m", qty: 1 }]);
-  assert.equal(draft.tickets[0].partialDeliveries.length, 1);
-
-  // Deliver final remaining item once batch intake arrives -> completes ticket atomically.
-  const batch = applyDeskAction(draft, deskActor, "confirmBatchIntake", {
-    lines: [{ variantId: "sweater-child-m", qty: 10 }, { variantId: "blanket", qty: 25 }],
-  });
-  assert.equal(batch.totalUnits, 35);
-  assert.equal(draft.stock["sweater-child-m"].received, 10);
-  assert.equal(draft.stock.blanket.received, 27);
 
   const finalPart = applyDeskAction(draft, deskActor, "deliverPartial", {
     ticketId: "RQ-001",
+    handoffCode: "AB12",
     lines: [{ variantId: "sweater-child-m", qty: 1 }],
   });
   assert.equal(finalPart.status, "Delivered");

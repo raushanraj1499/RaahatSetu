@@ -75,16 +75,26 @@ function addKitToStock(drive, ticket, countField, errorMessage) {
   }
 }
 
+function assertHandoffCode(ticket, payload) {
+  const entered = typeof payload?.handoffCode === "string" ? payload.handoffCode.trim().toUpperCase() : "";
+  if (ticket.handoffCode) {
+    if (!entered) {
+      throw new ApiError(400, "HANDOFF_CODE_REQUIRED", "Enter the household's 4-character handoff verification code.");
+    }
+    if (entered !== ticket.handoffCode) {
+      throw new ApiError(409, "INVALID_TRANSITION", "Handoff verification code does not match this ticket.");
+    }
+  } else if (entered.length > 0) {
+    throw new ApiError(409, "INVALID_TRANSITION", "Handoff verification code does not match this ticket.");
+  }
+}
+
 function recordDelivery(drive, payload) {
   const ticket = findTicket(drive, payload);
   if (ticket.status !== "Ready") {
     throw new ApiError(409, "INVALID_TRANSITION", "Only Ready tickets can be delivered.");
   }
-  if (typeof payload?.handoffCode === "string" && payload.handoffCode.trim().length > 0) {
-    if (!ticket.handoffCode || payload.handoffCode.trim().toUpperCase() !== ticket.handoffCode) {
-      throw new ApiError(409, "INVALID_TRANSITION", "Handoff verification code does not match this ticket.");
-    }
-  }
+  assertHandoffCode(ticket, payload);
 
   addKitToStock(drive, ticket, "delivered", "The kit's stock counts prevent delivery.");
   ticket.status = "Delivered";
@@ -96,11 +106,7 @@ function deliverPartial(drive, payload) {
   if (ticket.status !== "Waiting") {
     throw new ApiError(409, "INVALID_TRANSITION", "Partial handoff applies only to Waiting tickets.");
   }
-  if (typeof payload?.handoffCode === "string" && payload.handoffCode.trim().length > 0) {
-    if (!ticket.handoffCode || payload.handoffCode.trim().toUpperCase() !== ticket.handoffCode) {
-      throw new ApiError(409, "INVALID_TRANSITION", "Handoff verification code does not match this ticket.");
-    }
-  }
+  assertHandoffCode(ticket, payload);
   const requested = payload?.lines;
   if (!Array.isArray(requested) || requested.length === 0 || requested.length > limits.linesPerTicket) {
     throw new ApiError(400, "INVALID_INPUT", "Select 1 to 6 items currently in stock for partial handoff.");
