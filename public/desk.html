@@ -20,6 +20,7 @@
       background: #fff;
       border: 1px solid #d9ded9;
       border-radius: 0.75rem;
+      box-shadow: var(--shadow-sm);
     }
     .card { padding: 1rem 1.1rem; }
     .card-accent { border-color: #225e58; background: #f1f7f5; }
@@ -93,6 +94,24 @@
     .return-count { display: flex; align-items: flex-start; gap: 0.35rem; font-size: 0.9rem; width: 100%; }
     .cancel-form button { background: #fff; border-color: #ad7973; color: #822d26; }
     .actions-row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.65rem; }
+    .status-strip { display: flex; flex-wrap: wrap; gap: 0.45rem; margin: 0 0 0.85rem; }
+    .summary-pill {
+      display: inline-block;
+      padding: 0.18rem 0.65rem;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      background: #eceee9;
+      color: #39484b;
+      white-space: nowrap;
+    }
+    .summary-pill[data-kind="Waiting"] { background: #f3e9cf; color: #63460d; }
+    .summary-pill[data-kind="Reserved"] { background: #d9ebe5; color: #194742; }
+    .summary-pill[data-kind="Ready"] { background: #225e58; color: #fff; }
+    .summary-pill[data-kind="Delivered"] { background: #e3ece9; color: #243437; }
+    .section-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.55rem; }
+    .section-head h2 { margin: 0; }
+    .updated-at { font-size: 0.84rem; color: var(--muted); }
     [hidden] { display: none !important; }
     @media (max-width: 42rem) {
       .tickets, .stock-forms { grid-template-columns: minmax(0, 1fr); }
@@ -162,11 +181,25 @@
         <div class="stock-forms">
           <form id="variant-form" class="stock-form" aria-labelledby="variant-heading">
             <h3 id="variant-heading">Add a catalog variant</h3>
+            <p class="meta">Check the stock table above first so you don’t add a duplicate or synonym.</p>
             <div class="fields">
-              <label class="field">Item name<input name="name" maxlength="64" required></label>
-              <label class="field">Size<input name="size" maxlength="64" required></label>
-              <label class="field">Unit<input name="unit" maxlength="64" required></label>
+              <label class="field">Item name<input name="name" maxlength="64" required placeholder="e.g. Muffler"></label>
+              <label class="field">Size<input name="size" list="size-suggestions" maxlength="64" required placeholder="e.g. standard"></label>
+              <label class="field">Unit<input name="unit" list="unit-suggestions" maxlength="64" required placeholder="e.g. piece"></label>
             </div>
+            <datalist id="size-suggestions">
+              <option value="standard"></option>
+              <option value="child-S"></option>
+              <option value="child-M"></option>
+              <option value="child-L"></option>
+              <option value="adult-S"></option>
+              <option value="adult-M"></option>
+              <option value="adult-L"></option>
+            </datalist>
+            <datalist id="unit-suggestions">
+              <option value="piece"></option>
+              <option value="pair"></option>
+            </datalist>
             <button type="submit">Add variant</button>
             <p class="meta form-message" role="status"></p>
           </form>
@@ -189,7 +222,11 @@
       </section>
 
       <section aria-labelledby="tickets-heading">
-        <h2 id="tickets-heading">Tickets</h2>
+        <div class="section-head">
+          <h2 id="tickets-heading">Tickets</h2>
+          <span id="desk-updated-at" class="updated-at" aria-live="polite"></span>
+        </div>
+        <div id="ticket-summary" class="status-strip" aria-label="Ticket counts by status"></div>
         <div id="tickets" class="tickets"></div>
       </section>
     </div>
@@ -251,6 +288,8 @@
     const intakeForm = document.querySelector("#intake-form");
     const intakeVariant = intakeForm.elements.variantId;
     const ticketsContainer = document.querySelector("#tickets");
+    const ticketSummary = document.querySelector("#ticket-summary");
+    const deskUpdatedAt = document.querySelector("#desk-updated-at");
 
     let workState = null;
     let actionInFlight = false;
@@ -426,12 +465,33 @@
       return card;
     }
 
+    function renderTicketSummary(tickets) {
+      const counts = new Map();
+      for (const ticket of tickets) {
+        counts.set(ticket.status, (counts.get(ticket.status) ?? 0) + 1);
+      }
+      const order = ["Waiting", "Reserved", "Ready", "Delivered", "Cancelled"];
+      const pills = [];
+      for (const status of order) {
+        const count = counts.get(status) ?? 0;
+        if (count === 0) continue;
+        const pill = document.createElement("span");
+        pill.className = "summary-pill";
+        pill.dataset.kind = status;
+        pill.textContent = `${status}: ${count}`;
+        pills.push(pill);
+      }
+      ticketSummary.replaceChildren(...pills);
+      ticketSummary.hidden = pills.length === 0;
+    }
+
     function renderWorkspace() {
       if (!workState) return;
       renderStock(workState);
       renderIntakeOptions(workState.catalog || []);
 
       const sorted = [...(workState.tickets || [])].sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
+      renderTicketSummary(sorted);
       if (sorted.length === 0) {
         const empty = document.createElement("p");
         empty.className = "meta";
@@ -440,6 +500,7 @@
       } else {
         ticketsContainer.replaceChildren(...sorted.map((ticket) => renderTicket(ticket, workState)));
       }
+      deskUpdatedAt.textContent = `Updated ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`;
       refreshPendingBanner();
     }
 
