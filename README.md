@@ -38,6 +38,24 @@ The sample desk displayed all five ticket statuses and showed the item, size, un
 
 After each action, all seven variants satisfied `received = available + held on Reserved and Ready tickets + delivered`. RQ-001 and RQ-003 had no handoff controls after reaching their final statuses.
 
+### NGO desk API verification (Task 11)
+
+On December 20, 2026, all 66 offline tests passed at `ba003c6` on `ngo-desk`. A focused HTTP check passed against both the in-memory fixture and the deployed Lambda app backed by DynamoDB. The live check used the seeded `winter-demo` drive and issued a fresh, uncached `GET /work` after each action.
+
+| Desk action | Live receipt operation ID | Result after reloading `/work` |
+| --- | --- | --- |
+| `addVariant` | `task11-262f6073-6` | v15 · The synthetic muffler appeared with zero stock. |
+| `confirmIntake` | `task11-262f6073-10` | v18 · Two mufflers were received and both synthetic tickets became Reserved. |
+| `markPacked` | `task11-262f6073-11` | v19 · RQ-007 became Ready with stock counts unchanged. |
+| `recordDelivery` | `task11-262f6073-12` | v20 · RQ-007 became Delivered and one muffler counted as delivered. |
+| `cancelTicket` | `task11-262f6073-14` | v21 · RQ-008 became Cancelled and one counted muffler returned to available stock. |
+
+The saved desk pass and both mediator passes returned `200` with their expected roles. The API rejected two deliberate sign-in checks, one request with no pass and one with a fabricated pass. Both returned only `401 UNAUTHORIZED` and “Enter a valid operator pass.” A valid mediator pass received `403 FORBIDDEN` for all five desk actions.
+
+Zero-quantity intake returned `400 INVALID_INPUT` with “Enter a positive whole quantity.” Cancelling a held kit without confirming the count returned `409 INVALID_TRANSITION` with “Confirm that the full kit was counted back before cancelling.” Fresh reads showed the same drive state after the rejected requests.
+
+A separate live read confirmed RQ-007 Delivered, RQ-008 Cancelled, and two mufflers received with one available and one delivered. The synthetic variant and both tickets remain on the rehearsal drive.
+
 ## AWS DynamoDB setup & seeding
 
 All environments share one AWS project in `ap-southeast-2`, backed by one DynamoDB table (`pk` `S`, `sk` `S`, `PAY_PER_REQUEST`). Copy `.env.example` or configure:
