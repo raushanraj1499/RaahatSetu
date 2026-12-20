@@ -6,68 +6,114 @@
   <title>Donor · RaahatSetu</title>
   <link rel="stylesheet" href="/style.css">
   <style>
-    main { max-width: 46rem; margin: 2rem auto 4rem; padding: 1.25rem; }
-    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1.25rem; }
+    main { max-width: 50rem; margin: 1.75rem auto 4rem; padding: 1.25rem; }
+    .topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 1.25rem; }
     .topbar a { font-weight: 600; text-decoration: none; }
     .topbar a:hover { text-decoration: underline; }
-    h1 { font-size: clamp(1.8rem, 4vw, 2.35rem); margin: 0 0 0.5rem; }
-    .lead { color: #45565a; margin: 0 0 1.5rem; }
+    .topbar-right { display: flex; align-items: center; gap: 0.75rem; }
+    .updated-at { font-size: 0.84rem; color: var(--muted); }
+    h1 { font-size: clamp(1.8rem, 4vw, 2.35rem); margin: 0 0 0.45rem; }
+    .lead { color: var(--muted); margin: 0 0 1.35rem; max-width: 42rem; }
     .card {
-      background: #ffffff;
-      border: 1px solid #d9ded9;
-      border-radius: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
       padding: 1rem 1.2rem;
-      margin-bottom: 1.1rem;
+      margin-bottom: 1.05rem;
+      box-shadow: var(--shadow-sm);
     }
-    .card h2 { font-size: 1.05rem; margin: 0 0 0.4rem; }
-    .card-accent { border-color: #225e58; background: #f1f7f5; }
-    .card-muted { background: #f6f5f0; }
-    .card-error { border-color: #a43b2f; background: #fdf3f2; color: #6e2018; }
-    .meta { color: #4e5f62; font-size: 0.92rem; margin: 0.25rem 0 0; }
+    .card h2 { font-size: 1.05rem; margin: 0 0 0.35rem; }
+    .card-accent {
+      border-color: var(--accent);
+      background: linear-gradient(180deg, #eff7f4 0%, #f7fbfa 100%);
+    }
+    .card-muted { background: var(--surface-muted); box-shadow: none; }
+    .card-error { border-color: var(--error-border); background: var(--error-bg); color: var(--error-text); }
+    .meta { color: var(--muted); font-size: 0.9rem; margin: 0.25rem 0 0; }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.75rem;
+      margin-bottom: 1.05rem;
+    }
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 0.8rem 1rem;
+      box-shadow: var(--shadow-sm);
+    }
+    .stat-value {
+      font-size: 1.55rem;
+      font-weight: 700;
+      line-height: 1.15;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }
+    .stat-card.is-highlight .stat-value { color: var(--accent); }
+    .stat-label { font-size: 0.82rem; color: var(--muted); margin-top: 0.2rem; }
     .summary-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
     .pill {
       display: inline-block;
       border-radius: 999px;
-      padding: 0.18rem 0.65rem;
-      font-size: 0.85rem;
+      padding: 0.2rem 0.68rem;
+      font-size: 0.84rem;
       font-weight: 600;
       white-space: nowrap;
     }
-    .pill-good { background: #225e58; color: #ffffff; }
+    .pill-good { background: var(--accent); color: #ffffff; }
     .pill-zero { background: #eceee9; color: #4e5f62; }
-    .pill-count { background: #e3ece9; color: #1b4d48; }
+    .pill-count { background: #e3ece9; color: var(--accent-dark); }
     .list { margin: 0.65rem 0 0; padding-left: 1.2rem; }
     .list li { margin: 0.35rem 0; line-height: 1.45; }
+    .dropoff-grid { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.4rem 1rem; }
     button {
       font: inherit;
-      font-size: 0.92rem;
+      font-size: 0.9rem;
       font-weight: 600;
-      color: #225e58;
-      background: #ffffff;
-      border: 1px solid #225e58;
+      color: var(--accent);
+      background: var(--surface);
+      border: 1px solid var(--accent);
       border-radius: 8px;
-      padding: 0.4rem 0.85rem;
+      padding: 0.4rem 0.9rem;
       cursor: pointer;
     }
-    button:hover { background: #f1f7f5; }
+    button:hover { background: var(--accent-soft); }
     button:disabled { opacity: 0.6; cursor: wait; }
-    .check-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.65rem; margin-top: 0.5rem; }
+    .check-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.65rem; margin-top: 0.55rem; }
     select {
       font: inherit;
-      color: #243437;
-      background: #faf9f5;
-      border: 1px solid #bcc5be;
+      color: var(--text);
+      background: var(--bg);
+      border: 1px solid var(--border-strong);
       border-radius: 8px;
-      padding: 0.45rem 0.65rem;
-      min-width: 14rem;
+      padding: 0.48rem 0.7rem;
+      min-width: 15rem;
       max-width: 100%;
     }
-    .check-result { margin: 0.7rem 0 0; font-weight: 600; }
+    .check-result-box {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.6rem;
+      margin-top: 0.8rem;
+      padding: 0.65rem 0.85rem;
+      border-radius: 9px;
+      background: var(--surface-muted);
+      border: 1px solid var(--border);
+    }
+    .check-result-box.is-helpful {
+      background: var(--accent-soft);
+      border-color: #9dc5ba;
+    }
+    .check-result { margin: 0; font-weight: 600; font-size: 0.95rem; }
     .table-wrap { overflow-x: auto; margin-top: 0.5rem; }
     table { width: 100%; border-collapse: collapse; text-align: left; }
-    th, td { padding: 0.6rem 0.5rem; border-bottom: 1px solid #e4e7e2; vertical-align: middle; }
-    th { font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.03em; color: #4e5f62; }
-    tr.helpful td { background: #f1f7f5; font-weight: 600; }
+    th, td { padding: 0.65rem 0.55rem; border-bottom: 1px solid #e4e7e2; vertical-align: middle; }
+    th { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+    tbody tr:hover td { background: #fafaf7; }
+    tr.helpful td { background: var(--accent-soft); font-weight: 600; }
+    tr.helpful:hover td { background: #e3f1ec; }
     tr:last-child td { border-bottom: none; }
     .sr-only {
       position: absolute;
@@ -78,27 +124,55 @@
       white-space: nowrap;
     }
     [hidden] { display: none !important; }
+    @media (max-width: 560px) {
+      .stats { grid-template-columns: minmax(0, 1fr); gap: 0.55rem; }
+      .stat-card { display: flex; align-items: baseline; justify-content: space-between; padding: 0.65rem 0.9rem; }
+      .stat-label { margin-top: 0; }
+      select { width: 100%; min-width: 0; }
+    }
   </style>
 </head>
 <body>
   <main>
     <div class="topbar">
       <a href="/">&larr; RaahatSetu</a>
-      <button id="refresh-btn" type="button">Refresh</button>
+      <div class="topbar-right">
+        <span id="updated-at" class="updated-at" aria-live="polite"></span>
+        <button id="refresh-btn" type="button">Refresh</button>
+      </div>
     </div>
 
     <h1>What should I bring today?</h1>
     <p class="lead">Compare which single winter item would let the NGO complete a waiting household kit at the current stock level.</p>
 
     <section id="dropoff-card" class="card card-muted" aria-label="Drop-off location" hidden>
-      <h2>Drop-off point</h2>
-      <p id="dropoff-label" style="margin: 0; font-weight: 600;"></p>
-      <p id="dropoff-address" class="meta"></p>
-      <p class="meta">Public summary only. Viewing recommendations does not reserve stock.</p>
+      <div class="dropoff-grid">
+        <div>
+          <h2 style="margin-bottom: 0.2rem;">Drop-off point</h2>
+          <p id="dropoff-label" style="margin: 0; font-weight: 600;"></p>
+          <p id="dropoff-address" class="meta"></p>
+        </div>
+        <p class="meta" style="max-width: 18rem;">Public summary only. Viewing recommendations does not reserve stock.</p>
+      </div>
     </section>
 
     <section id="status-card" class="card" aria-live="polite">
       <p id="status-text" style="margin: 0;">Checking current needs…</p>
+    </section>
+
+    <section id="stats-row" class="stats" aria-label="Drive summary" hidden>
+      <div class="stat-card">
+        <div id="stat-waiting" class="stat-value">0</div>
+        <div class="stat-label">Waiting kits</div>
+      </div>
+      <div id="stat-helpful-card" class="stat-card">
+        <div id="stat-helpful" class="stat-value">0</div>
+        <div class="stat-label">Single items that help</div>
+      </div>
+      <div class="stat-card">
+        <div id="stat-catalog" class="stat-value">0</div>
+        <div class="stat-label">Catalog items</div>
+      </div>
     </section>
 
     <section id="summary-card" class="card" aria-live="polite" hidden>
@@ -116,11 +190,17 @@
         <label for="item-select">If I bring 1:</label>
         <select id="item-select"></select>
       </div>
-      <p id="check-result" class="check-result" aria-live="polite"></p>
+      <div id="check-result-box" class="check-result-box">
+        <span id="check-badge" class="pill pill-zero">0 kits</span>
+        <p id="check-result" class="check-result" aria-live="polite"></p>
+      </div>
     </section>
 
     <section id="table-card" class="card" aria-label="All winter items" hidden>
-      <h2>All catalog items</h2>
+      <div class="summary-header">
+        <h2>All catalog items</h2>
+        <span class="meta" style="margin: 0;">No raw NGO stock counts exposed</span>
+      </div>
       <p class="meta" style="margin-bottom: 0.5rem;">Each row simulates adding one unit to the current stock without reserving anything.</p>
       <div class="table-wrap">
         <table>
@@ -141,11 +221,17 @@
 
   <script>
     const refreshBtn = document.getElementById("refresh-btn");
+    const updatedAt = document.getElementById("updated-at");
     const dropOffCard = document.getElementById("dropoff-card");
     const dropOffLabel = document.getElementById("dropoff-label");
     const dropOffAddress = document.getElementById("dropoff-address");
     const statusCard = document.getElementById("status-card");
     const statusText = document.getElementById("status-text");
+    const statsRow = document.getElementById("stats-row");
+    const statWaiting = document.getElementById("stat-waiting");
+    const statHelpfulCard = document.getElementById("stat-helpful-card");
+    const statHelpful = document.getElementById("stat-helpful");
+    const statCatalog = document.getElementById("stat-catalog");
     const summaryCard = document.getElementById("summary-card");
     const summaryTitle = document.getElementById("summary-title");
     const waitingBadge = document.getElementById("waiting-badge");
@@ -153,6 +239,8 @@
     const summaryList = document.getElementById("summary-list");
     const checkCard = document.getElementById("check-card");
     const itemSelect = document.getElementById("item-select");
+    const checkResultBox = document.getElementById("check-result-box");
+    const checkBadge = document.getElementById("check-badge");
     const checkResult = document.getElementById("check-result");
     const tableCard = document.getElementById("table-card");
     const variantsBody = document.getElementById("variants-body");
@@ -178,7 +266,17 @@
         return;
       }
       const effect = selected.additionalKits;
+      const isHelpful = effect > 0;
+      checkResultBox.className = isHelpful ? "check-result-box is-helpful" : "check-result-box";
+      checkBadge.className = isHelpful ? "pill pill-good" : "pill pill-zero";
+      checkBadge.textContent = isHelpful
+        ? `+${effect} ${plural(effect, "kit")}`
+        : "0 kits";
       checkResult.textContent = `Bringing 1 ${formatVariant(selected)} completes ${kitLabel(effect)}.`;
+    }
+
+    function formatTime(date) {
+      return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
     }
 
     function renderNeeds(data) {
@@ -197,6 +295,12 @@
       currentVariants = variants;
 
       const helpful = variants.filter((variant) => variant.additionalKits > 0);
+      statWaiting.textContent = String(waitingCount);
+      statHelpful.textContent = String(helpful.length);
+      statCatalog.textContent = String(variants.length);
+      statHelpfulCard.className = helpful.length > 0 ? "stat-card is-highlight" : "stat-card";
+      statsRow.hidden = false;
+
       summaryList.replaceChildren();
       summaryList.hidden = true;
       summaryCard.hidden = false;
@@ -291,13 +395,17 @@
         checkCard.hidden = true;
         tableCard.hidden = true;
       }
+
+      updatedAt.textContent = `Updated ${formatTime(new Date())}`;
     }
 
     function renderError(message) {
       dropOffCard.hidden = true;
+      statsRow.hidden = true;
       summaryCard.hidden = true;
       checkCard.hidden = true;
       tableCard.hidden = true;
+      updatedAt.textContent = "";
       statusCard.className = "card card-error";
       statusText.textContent = message;
       statusCard.hidden = false;
@@ -305,6 +413,7 @@
 
     async function loadNeeds() {
       refreshBtn.disabled = true;
+      refreshBtn.textContent = "Refreshing…";
       if (summaryCard.hidden) {
         statusCard.className = "card";
         statusText.textContent = "Checking current needs…";
@@ -323,6 +432,7 @@
         renderError("Could not reach the server. Check your connection and click Refresh.");
       } finally {
         refreshBtn.disabled = false;
+        refreshBtn.textContent = "Refresh";
       }
     }
 
