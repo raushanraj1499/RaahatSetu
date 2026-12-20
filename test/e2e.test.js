@@ -158,8 +158,7 @@ function assertStockInvariant(work) {
   }
 }
 
-async function setupLiveHarness(t, driveId = "winter-demo") {
-  const docClient = createInMemoryDocClient();
+async function setupLiveHarness(t, driveId = "winter-demo", docClient = createInMemoryDocClient()) {
   const tableName = "e2e-table";
   const tempDir = mkdtempSync(join(tmpdir(), "raahatsetu-e2e-"));
   t.after(() => rmSync(tempDir, { recursive: true, force: true }));
@@ -429,6 +428,109 @@ test("Task 15: a fresh drive carries a new muffler through all three role APIs",
   const remaining = await rehearsalNeeds(h);
   assert.equal(remaining.waitingCount, 0);
   assert.equal(remaining.variants.find(({ id }) => id === variantId).additionalKits, 0);
+});
+
+test("Task 16: the last unit survives a write conflict, rejected actions, and a return retry", { timeout: 10000 }, async (t) => {
+  const docClient = createInMemoryDocClient();
+  const send = docClient.send;
+  const requestVersions = [];
+  const bothRequestsReady = Promise.withResolvers();
+  t.after(() => bothRequestsReady.resolve());
+
+  // Make both mediator requests reach the transaction with the same starting version.
+  docClient.send = async (command) => {
+    const puts = command.input.TransactItems?.map(({ Put }) => Put);
+    if (puts?.some(({ Item }) => Item.type === "registerRequest")) {
+      const driveWrite = puts.find(({ Item }) => Item.sk === "DRIVE");
+      requestVersions.push(driveWrite.ExpressionAttributeValues[":expectedVersion"]);
+      if (requestVersions.length === 2) bothRequestsReady.resolve();
+      await bothRequestsReady.promise;
+    }
+    return send(command);
+  };
+
+  const h = await setupLiveHarness(t, "task16-last-unit", docClient);
+  const variantId = "sweater-adult-m";
+  const lines = [{ variantId, qty: 1 }];
+  const available = { received: 1, available: 1, delivered: 0 };
+  const held = { ...available, available: 0 };
+  const before = await rehearsalWork(h, h.deskPass, "desk");
+  assert.deepEqual(before.tickets, []);
+  assert.deepEqual(before.stock[variantId], available);
+
+  const requests = await Promise.all([
+    rehearsalAction(h, h.eastPass, "task16-request-east", "registerRequest", { pointId: "east", lines }),
+    rehearsalAction(h, h.westPass, "task16-request-west", "registerRequest", { pointId: "west", lines }),
+  ]);
+  assert.deepEqual(requestVersions, [before.driveVersion, before.driveVersion, before.driveVersion + 1]);
+
+  const afterRace = await rehearsalWork(h, h.deskPass, "desk");
+  assert.equal(afterRace.driveVersion, before.driveVersion + 2);
+  assert.deepEqual(afterRace.tickets.map(({ status }) => status).sort(), ["Reserved", "Waiting"]);
+  assert.deepEqual(afterRace.tickets.map(({ id }) => id).sort(), requests.map(({ ticketId }) => ticketId).sort());
+  assert.deepEqual(afterRace.stock[variantId], held);
+  const reservedId = afterRace.tickets.find(({ status }) => status === "Reserved").id;
+  const waitingId = afterRace.tickets.find(({ status }) => status === "Waiting").id;
+
+  async function assertRejected(operationId, type, payload, expectedWork, message) {
+    const { status, body } = await h.postAction(h.deskPass, operationId, type, payload);
+    assert.equal(status, 409, operationId);
+    assert.equal(body.error.code, "INVALID_TRANSITION", operationId);
+    if (message) assert.match(body.error.message, message);
+    assert.deepEqual(await rehearsalWork(h, h.deskPass, "desk"), expectedWork, operationId);
+  }
+
+  await assertRejected("task16-pack-waiting", "markPacked", { ticketId: waitingId }, afterRace);
+  await assertRejected("task16-deliver-reserved", "recordDelivery", { ticketId: reservedId }, afterRace);
+  await assertRejected("task16-return-reserved", "cancelTicket", { ticketId: reservedId }, afterRace, /full kit was counted back/);
+  await rehearsalAction(h, h.deskPass, "task16-pack-first", "markPacked", { ticketId: reservedId });
+  const ready = await rehearsalWork(h, h.deskPass, "desk");
+  assert.equal(ready.driveVersion, afterRace.driveVersion + 1);
+  assert.equal(ready.tickets.find(({ id }) => id === reservedId).status, "Ready");
+  assert.deepEqual(ready.stock, afterRace.stock);
+  const returnPayload = { ticketId: reservedId, returnCounted: true };
+  await assertRejected("task16-return-uncounted", "cancelTicket", { ...returnPayload, returnCounted: false }, ready, /full kit was counted back/);
+
+  const operationId = "task16-return-counted";
+  const returned = await h.postAction(h.deskPass, operationId, "cancelTicket", returnPayload);
+  assert.deepEqual(returned, {
+    status: 200,
+    body: { operationId, type: "cancelTicket", result: { ticketId: reservedId } },
+  });
+  const afterReturn = await rehearsalWork(h, h.deskPass, "desk");
+  assert.equal(afterReturn.driveVersion, ready.driveVersion + 1);
+  assert.equal(afterReturn.tickets.find(({ id }) => id === reservedId).status, "Cancelled");
+  assert.equal(afterReturn.tickets.find(({ id }) => id === waitingId).status, "Reserved");
+  assert.deepEqual(afterReturn.stock, ready.stock);
+  assert.deepEqual(await h.postAction(h.deskPass, operationId, "cancelTicket", returnPayload), returned);
+  assert.deepEqual(await rehearsalWork(h, h.deskPass, "desk"), afterReturn);
+
+  await rehearsalAction(h, h.deskPass, "task16-pack-second", "markPacked", { ticketId: waitingId });
+  const readyAfterReturn = await rehearsalWork(h, h.deskPass, "desk");
+  assert.equal(readyAfterReturn.driveVersion, afterReturn.driveVersion + 1);
+  assert.equal(readyAfterReturn.tickets.find(({ id }) => id === waitingId).status, "Ready");
+  assert.deepEqual(readyAfterReturn.stock, afterReturn.stock);
+  const { handoffCode } = requests.find(({ ticketId }) => ticketId === waitingId);
+  await rehearsalAction(h, h.deskPass, "task16-deliver", "recordDelivery", { ticketId: waitingId, handoffCode });
+  const delivered = await rehearsalWork(h, h.deskPass, "desk");
+  assert.equal(delivered.driveVersion, readyAfterReturn.driveVersion + 1);
+  assert.equal(delivered.tickets.find(({ id }) => id === waitingId).status, "Delivered");
+  assert.deepEqual(delivered.stock[variantId], { received: 1, available: 0, delivered: 1 });
+  for (const ticketId of [reservedId, waitingId]) {
+    const terminalActions = {
+      markPacked: { ticketId },
+      recordDelivery: { ticketId },
+      deliverPartial: { ticketId, lines },
+      cancelTicket: { ticketId, returnCounted: true },
+    };
+    for (const [type, payload] of Object.entries(terminalActions)) {
+      await assertRejected(`task16-terminal-${ticketId}-${type}`, type, payload, delivered);
+    }
+  }
+  const stored = await h.readDriveRecord();
+  assert.equal(stored.version, delivered.driveVersion);
+  assert.deepEqual(stored.stock, delivered.stock);
+  assert.deepEqual(stored.tickets, delivered.tickets);
 });
 
 test("end-to-end return rehearsal restores stock, reallocates B, and replays return idempotently", async (t) => {
